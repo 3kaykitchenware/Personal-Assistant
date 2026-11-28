@@ -30,7 +30,9 @@ page = st.sidebar.radio(
         "Website Manager",
         "My Projects",
         "Tools & Plugins",
+        "Notes Sheets",
         "Settings"
+        "About Us",
     ]
 )
 
