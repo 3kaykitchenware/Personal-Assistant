@@ -191,4 +191,69 @@ elif page == "Settings":
     st.write("Python-powered personal assistant interface.")
 
     st.caption("More settings will be introduced in future updates.")
+    
+#Notes Sheets 
+elif page == "Notes Sheets":
+    st.title("📝 Notes Sheets")
+    st.write("Create and organise your personal notes.")
 
+    if "notes" not in st.session_state:
+        st.session_state.notes = []
+
+    st.subheader("Create a new note")
+
+    with st.form("create_note_form"):
+        new_title = st.text_input("Note title")
+        new_content = st.text_area("Write your note here")
+        add_note = st.form_submit_button("Save Note")
+
+        if add_note:
+            if new_title.strip() and new_content.strip():
+                st.session_state.notes.append({
+                    "title": new_title.strip(),
+                    "content": new_content.strip()
+                })
+                st.success("Your note has been saved!")
+            else:
+                st.warning("Please enter a title and note.")
+
+    st.divider()
+    st.subheader("Your saved notes")
+
+    if st.session_state.notes:
+        note_index = st.selectbox(
+            "Choose a note",
+            range(len(st.session_state.notes)),
+            format_func=lambda i: st.session_state.notes[i]["title"]
+        )
+
+        selected_note = st.session_state.notes[note_index]
+
+        edited_title = st.text_input(
+            "Edit title",
+            value=selected_note["title"],
+            key=f"edit_title_{note_index}"
+        )
+
+        edited_content = st.text_area(
+            "Edit note",
+            value=selected_note["content"],
+            key=f"edit_content_{note_index}"
+        )
+
+        if st.button("Update Note"):
+            if edited_title.strip() and edited_content.strip():
+                selected_note["title"] = edited_title.strip()
+                selected_note["content"] = edited_content.strip()
+                st.success("Note updated!")
+                st.rerun()
+            else:
+                st.warning("Title and content cannot be empty.")
+
+        if st.button("Delete Note"):
+            st.session_state.notes.pop(note_index)
+            st.success("Note deleted!")
+            st.rerun()
+
+    else:
+        st.info("You haven't created any notes yet.")
