@@ -227,18 +227,106 @@ elif page == "My Projects":
     else:
         st.info("You have not saved any projects yet.")
 
+
 # TOOLS AND PLUGINS
 elif page == "Tools & Plugins":
     st.title("🧩 Tools & Plugins")
-    st.write("Your future collection of connected tools.")
 
-    st.info("Plugin connections are not active yet.")
+    st.write(
+        "Manage the tools and integrations that will "
+        "extend the capabilities of Personal Assistant."
+    )
 
-    st.subheader("Planned integrations")
-    st.write("- AI tools")
-    st.write("- Website tools")
-    st.write("- Productivity tools")
-    st.write("- External app integrations")
+    st.divider()
+
+    # CONNECTION OVERVIEW
+    st.subheader("📊 Connection Overview")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.metric("Connected Tools", "0")
+
+    with col2:
+        st.metric("Available Categories", "4")
+
+    with col3:
+        st.metric("Active Integrations", "0")
+
+    st.info(
+        "Tool connections are not active yet. "
+        "This dashboard is currently a prototype."
+    )
+
+    st.divider()
+
+    # TOOL CATEGORIES
+    st.subheader("🗂️ Explore Tool Categories")
+
+    category = st.selectbox(
+        "Choose a category",
+        [
+            "All Categories",
+            "AI Tools",
+            "Website Tools",
+            "Productivity Tools",
+            "External App Integrations"
+        ]
+    )
+
+    tools = {
+        "AI Tools": [
+            "AI Chat Assistant",
+            "AI Content Generator",
+            "AI Writing Assistant"
+        ],
+
+        "Website Tools": [
+            "Website Creator",
+            "Website Manager",
+            "Website Analytics"
+        ],
+
+        "Productivity Tools": [
+            "Notes Manager",
+            "Task Manager",
+            "Project Organiser"
+        ],
+
+        "External App Integrations": [
+            "Google Services",
+            "WhatsApp Integration",
+            "Other External Applications"
+        ]
+    }
+
+    for tool_category, tool_list in tools.items():
+
+        if category == "All Categories" or category == tool_category:
+
+            st.subheader(tool_category)
+
+            for tool in tool_list:
+                with st.container(border=True):
+                    col1, col2 = st.columns([3, 1])
+
+                    with col1:
+                        st.write(f"🔧 **{tool}**")
+                        st.caption("Planned integration")
+
+                    with col2:
+                        st.warning("Not connected")
+
+    st.divider()
+
+    # FUTURE DEVELOPMENT
+    st.subheader("🚀 Future Development")
+
+    st.write(
+        "In future updates, you will be able to connect "
+        "external services, manage integrations and "
+        "extend Personal Assistant with additional tools."
+    )
 
 # SETTINGS
 elif page == "Settings":
