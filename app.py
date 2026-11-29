@@ -273,22 +273,174 @@ elif page == "Website Creator":
         )
 
 
+
 # WEBSITE MANAGER
 elif page == "Website Manager":
     st.title("🛠️ Website Manager")
-    st.write("A workspace for managing your websites.")
 
-    st.info(
-        "Website editing, image uploads, product management and publishing "
-        "features will be developed in a future update."
+    st.write(
+        "Your workspace for organising and managing "
+        "your existing websites."
     )
 
-    st.subheader("Planned features")
-    st.write("- Edit website content")
-    st.write("- Add images and products")
-    st.write("- Change website appearance")
-    st.write("- Manage website pages")
-    st.write("- Publish website updates")
+    if "managed_websites" not in st.session_state:
+        st.session_state.managed_websites = []
+
+    st.divider()
+
+    # ADD A WEBSITE
+    st.subheader("➕ Add a Website")
+
+    with st.form("add_website_form"):
+        website_name = st.text_input(
+            "Website Name",
+            placeholder="Example: My Business Website"
+        )
+
+        website_url = st.text_input(
+            "Website Address",
+            placeholder="https://example.com"
+        )
+
+        platform = st.selectbox(
+            "Website Platform",
+            [
+                "GitHub Pages",
+                "WordPress",
+                "Streamlit",
+                "Other"
+            ]
+        )
+
+        website_notes = st.text_area(
+            "Website Notes",
+            placeholder="Add information about this website."
+        )
+
+        save_website = st.form_submit_button(
+            "Save Website"
+        )
+
+        if save_website:
+            if website_name.strip() and website_url.strip():
+                st.session_state.managed_websites.append({
+                    "name": website_name.strip(),
+                    "url": website_url.strip(),
+                    "platform": platform,
+                    "notes": website_notes.strip()
+                })
+
+                st.success("Website saved successfully!")
+                st.rerun()
+            else:
+                st.warning(
+                    "Please enter both the website name and address."
+                )
+
+    st.divider()
+
+    # SAVED WEBSITES
+    st.subheader("🌐 Your Managed Websites")
+
+    if st.session_state.managed_websites:
+
+        for number, website in enumerate(
+            st.session_state.managed_websites
+        ):
+
+            with st.expander(
+                f"{number + 1}. {website['name']}"
+            ):
+
+                st.write("**Website Address:**", website["url"])
+                st.write("**Platform:**", website["platform"])
+                st.write(
+                    "**Notes:**",
+                    website["notes"] or "No notes added."
+                )
+
+                st.divider()
+                st.write("Edit Website Details")
+
+                edited_name = st.text_input(
+                    "Website Name",
+                    value=website["name"],
+                    key=f"managed_name_{number}"
+                )
+
+                edited_url = st.text_input(
+                    "Website Address",
+                    value=website["url"],
+                    key=f"managed_url_{number}"
+                )
+
+                edited_platform = st.selectbox(
+                    "Website Platform",
+                    [
+                        "GitHub Pages",
+                        "WordPress",
+                        "Streamlit",
+                        "Other"
+                    ],
+                    index=[
+                        "GitHub Pages",
+                        "WordPress",
+                        "Streamlit",
+                        "Other"
+                    ].index(website["platform"]),
+                    key=f"managed_platform_{number}"
+                )
+
+                edited_notes = st.text_area(
+                    "Website Notes",
+                    value=website["notes"],
+                    key=f"managed_notes_{number}"
+                )
+
+                if st.button(
+                    "Update Website",
+                    key=f"update_website_{number}"
+                ):
+                    if edited_name.strip() and edited_url.strip():
+
+                        st.session_state.managed_websites[number] = {
+                            "name": edited_name.strip(),
+                            "url": edited_url.strip(),
+                            "platform": edited_platform,
+                            "notes": edited_notes.strip()
+                        }
+
+                        st.success("Website updated!")
+                        st.rerun()
+
+                    else:
+                        st.warning(
+                            "Website name and address cannot be empty."
+                        )
+
+                if st.button(
+                    "Delete Website",
+                    key=f"delete_website_{number}"
+                ):
+                    st.session_state.managed_websites.pop(number)
+                    st.success("Website deleted!")
+                    st.rerun()
+
+    else:
+        st.info("You have not added any websites yet.")
+
+    st.divider()
+
+    st.subheader("🚀 Future Management Features")
+
+    st.write("""
+    - Edit website pages and content.
+    - Upload and manage images.
+    - Manage products and categories.
+    - Change website appearance.
+    - Publish website updates.
+    """)
+
 
 
 # MY PROJECTS
