@@ -144,15 +144,86 @@ elif page == "Website Manager":
     st.write("- Manage website pages")
     st.write("- Publish website updates")
 
+
 # MY PROJECTS
 elif page == "My Projects":
     st.title("📁 My Projects")
-    st.write("Your saved website projects.")
+    st.write("Create, organise and manage your projects.")
+
+    # CREATE A PROJECT
+    st.subheader("➕ Create a New Project")
+
+    with st.form("add_project_form"):
+        project_name = st.text_input("Project Name")
+        project_description = st.text_area("Project Description")
+
+        create_project = st.form_submit_button("Save Project")
+
+        if create_project:
+            if project_name.strip():
+                st.session_state.projects.append({
+                    "name": project_name.strip(),
+                    "description": project_description.strip()
+                })
+                st.success("Project saved successfully!")
+                st.rerun()
+            else:
+                st.warning("Please enter a project name.")
+
+    st.divider()
+
+    # VIEW AND MANAGE PROJECTS
+    st.subheader("📂 Your Saved Projects")
 
     if st.session_state.projects:
-        for number, project in enumerate(st.session_state.projects, 1):
-            with st.expander(f"{number}. {project['name']}"):
-                st.write(project["description"] or "No description added.")
+        for number, project in enumerate(
+            st.session_state.projects
+        ):
+            with st.expander(
+                f"{number + 1}. {project['name']}"
+            ):
+                st.write(
+                    project["description"] or
+                    "No description added."
+                )
+
+                st.divider()
+                st.write("Edit Project")
+
+                edited_name = st.text_input(
+                    "Project Name",
+                    value=project["name"],
+                    key=f"project_name_{number}"
+                )
+
+                edited_description = st.text_area(
+                    "Project Description",
+                    value=project["description"],
+                    key=f"project_description_{number}"
+                )
+
+                if st.button(
+                    "Update Project",
+                    key=f"update_project_{number}"
+                ):
+                    if edited_name.strip():
+                        st.session_state.projects[number] = {
+                            "name": edited_name.strip(),
+                            "description": edited_description.strip()
+                        }
+                        st.success("Project updated!")
+                        st.rerun()
+                    else:
+                        st.warning("Project name cannot be empty.")
+
+                if st.button(
+                    "Delete Project",
+                    key=f"delete_project_{number}"
+                ):
+                    st.session_state.projects.pop(number)
+                    st.success("Project deleted!")
+                    st.rerun()
+
     else:
         st.info("You have not saved any projects yet.")
 
