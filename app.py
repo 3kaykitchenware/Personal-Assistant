@@ -328,3 +328,62 @@ elif page == "Notes Sheets":
 
     else:
         st.info("You haven't created any notes yet.")
+# ABOUT US
+elif page == "About Us":
+    st.title("🤖 About Personal Assistant")
+
+    st.write(
+        "Welcome to Personal Assistant, "
+        "your personal digital workspace."
+    )
+
+    st.divider()
+
+    st.subheader("🌟 Who We Are")
+
+    st.write(
+        "Personal Assistant is an AI-powered project "
+        "designed to help people organise their work, "
+        "manage projects, create websites and access "
+        "useful digital tools in one place."
+    )
+
+    st.subheader("🎯 Our Mission")
+
+    st.write(
+        "Our mission is to make digital work easier "
+        "by providing a simple platform where users "
+        "can manage tasks, projects and creative ideas."
+    )
+
+    st.subheader("🚀 Our Vision")
+
+    st.write(
+        "Our vision is to develop a powerful personal "
+        "assistant that can help users work smarter, "
+        "save time and bring their ideas to life."
+    )
+
+    st.subheader("🛠️ What Personal Assistant Offers")
+
+    st.markdown("""
+    - AI Assistant
+    - Website Creator
+    - Website Manager
+    - Project Management
+    - Notes Sheets
+    - Tools and Plugins
+    - Personal Settings
+    """)
+
+    st.divider()
+
+    st.subheader("🔮 Future Development")
+
+    st.write(
+        "We plan to introduce advanced AI features, "
+        "database storage, website management tools, "
+        "and more powerful integrations in future updates."
+    )
+
+    st.success("Thank you for being part of Personal Assistant!")
