@@ -104,28 +104,174 @@ elif page == "AI Assistant":
         with st.chat_message("assistant"):
             st.write(reply)
 
+
 # WEBSITE CREATOR
 elif page == "Website Creator":
     st.title("🌐 Website Creator")
-    st.write("Start planning a new website project.")
 
-    with st.form("website_form"):
-        website_name = st.text_input("Website name")
-        description = st.text_area("Describe the website you want to create")
+    st.write(
+        "Create your website ideas and generate a basic "
+        "HTML preview using Personal Assistant."
+    )
 
-        submitted = st.form_submit_button("Save Website Project")
+    st.divider()
 
-        if submitted:
-            if website_name.strip():
-                st.session_state.projects.append({
-                    "name": website_name.strip(),
-                    "description": description.strip()
-                })
-                st.success("Your website project has been saved!")
-            else:
-                st.error("Please enter a website name.")
+    st.subheader("📝 Website Information")
 
-    st.caption("Automatic website generation will be added in a future version.")
+    website_name = st.text_input(
+        "Website Name",
+        placeholder="Example: My Business Website"
+    )
+
+    website_type = st.selectbox(
+        "Website Category",
+        [
+            "Business Website",
+            "Online Store",
+            "Portfolio",
+            "Blog",
+            "Personal Website",
+            "Educational Website",
+            "Other"
+        ]
+    )
+
+    website_description = st.text_area(
+        "Describe your website",
+        placeholder="What is your website about?"
+    )
+
+    design_style = st.selectbox(
+        "Choose a Design Style",
+        [
+            "Modern",
+            "Professional",
+            "Minimal",
+            "Creative"
+        ]
+    )
+
+    st.divider()
+
+    st.subheader("⚙️ Website Generation")
+
+    if st.button("🚀 Generate Website Preview"):
+
+        if website_name.strip() and website_description.strip():
+
+            st.session_state.generated_website = {
+                "name": website_name.strip(),
+                "type": website_type,
+                "description": website_description.strip(),
+                "style": design_style
+            }
+
+            st.success("Website preview generated successfully!")
+
+        else:
+            st.warning(
+                "Please enter your website name and description."
+            )
+
+    # WEBSITE PREVIEW
+    if "generated_website" in st.session_state:
+
+        website = st.session_state.generated_website
+
+        st.divider()
+        st.subheader("👁️ Website Preview")
+
+        st.markdown(
+            f"""
+            <div style="
+                background-color: #f4f6f9;
+                color: #222;
+                padding: 25px;
+                border-radius: 12px;
+                text-align: center;
+                border: 1px solid #ddd;
+            ">
+                <h1>{website["name"]}</h1>
+                <p><strong>{website["type"]}</strong></p>
+                <p>{website["description"]}</p>
+                <button style="
+                    background-color: #2563eb;
+                    color: white;
+                    padding: 10px 20px;
+                    border: none;
+                    border-radius: 6px;
+                ">
+                    Learn More
+                </button>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        st.write("**Selected design:**", website["style"])
+
+        # GENERATE HTML CODE
+        import html
+
+        safe_name = html.escape(website["name"])
+        safe_type = html.escape(website["type"])
+        safe_description = html.escape(
+            website["description"]
+        )
+
+        html_code = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{safe_name}</title>
+    <style>
+        body {{
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            margin: 0;
+            padding: 40px 20px;
+            text-align: center;
+        }}
+        .website {{
+            background: white;
+            max-width: 700px;
+            margin: auto;
+            padding: 40px 20px;
+            border-radius: 12px;
+        }}
+        button {{
+            background: #2563eb;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+        }}
+    </style>
+</head>
+<body>
+    <div class="website">
+        <h1>{safe_name}</h1>
+        <p>{safe_type}</p>
+        <p>{safe_description}</p>
+        <button>Learn More</button>
+    </div>
+</body>
+</html>
+"""
+
+        st.divider()
+        st.subheader("💻 Generated HTML Code")
+
+        st.code(html_code, language="html")
+
+        st.download_button(
+            label="⬇️ Download Website HTML",
+            data=html_code,
+            file_name="my_website.html",
+            mime="text/html"
+        )
+
 
 # WEBSITE MANAGER
 elif page == "Website Manager":
