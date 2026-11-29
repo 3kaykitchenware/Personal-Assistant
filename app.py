@@ -71,38 +71,264 @@ if page == "Home":
         st.session_state.open_chat = False
         st.info("Choose AI Assistant from the navigation menu.")
 
+
 # AI ASSISTANT
 elif page == "AI Assistant":
+
+    import uuid
+    from datetime import datetime
+
     st.title("🤖 AI Assistant")
-    st.write("Your conversation space.")
+    st.write("Your personal AI conversation space.")
 
-    st.warning("The AI engine has not been connected yet. This is a prototype.")
+    # INITIALIZE CHAT HISTORY
+    if "conversations" not in st.session_state:
+        st.session_state.conversations = []
 
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.write(message["content"])
+    if "active_chat_id" not in st.session_state:
+        st.session_state.active_chat_id = None
 
-    prompt = st.chat_input("Type your message here...")
+    # INITIALIZE PERSONALIZATION
+    defaults = {
+        "ai_personality": "Friendly and helpful",
+        "ai_speed": 1.0,
+        "ai_response_style": "Balanced",
+        "ai_voice_enabled": True,
+        "ai_custom_instructions": ""
+    }
 
-    if prompt:
-        st.session_state.messages.append(
-            {"role": "user", "content": prompt}
+    for key, value in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+    # CREATE NEW CONVERSATION
+    def create_conversation():
+        chat = {
+            "id": str(uuid.uuid4()),
+            "title": "New Conversation",
+            "messages": [],
+            "updated": datetime.now().strftime(
+                "%d %b %Y, %H:%M"
+            )
+        }
+
+        st.session_state.conversations.insert(0, chat)
+        st.session_state.active_chat_id = chat["id"]
+
+    if not st.session_state.conversations:
+        create_conversation()
+
+    # FIND ACTIVE CONVERSATION
+    def get_active_chat():
+        return next(
+            (
+                chat for chat in st.session_state.conversations
+                if chat["id"] == st.session_state.active_chat_id
+            ),
+            None
         )
 
-        with st.chat_message("user"):
-            st.write(prompt)
+    active_chat = get_active_chat()
 
-        reply = (
-            "Thank you for your message! The AI brain will be connected "
-            "in a future update. Your message is displayed in this prototype."
+    if active_chat is None:
+        create_conversation()
+        active_chat = get_active_chat()
+
+    # PERSONALIZATION SETTINGS
+    with st.expander("⚙️ Personalization Settings"):
+
+        st.subheader("🎭 AI Personality")
+
+        st.selectbox(
+            "Choose AI personality",
+            [
+                "Friendly and helpful",
+                "Professional",
+                "Funny and playful",
+                "Dramatic and theatrical",
+                "Calm and supportive",
+                "Creative storyteller"
+            ],
+            key="ai_personality"
         )
 
-        st.session_state.messages.append(
-            {"role": "assistant", "content": reply}
+        st.subheader("🔊 Voice Preferences")
+
+        st.checkbox(
+            "Enable spoken responses (future feature)",
+            key="ai_voice_enabled"
         )
 
-        with st.chat_message("assistant"):
-            st.write(reply)
+        st.slider(
+            "Speaking speed",
+            min_value=0.5,
+            max_value=2.0,
+            step=0.1,
+            key="ai_speed",
+            help="0.5 = slower, 1.0 = normal, 2.0 = faster"
+        )
+
+        st.subheader("💬 Response Style")
+
+        st.selectbox(
+            "How detailed should responses be?",
+            [
+                "Short",
+                "Balanced",
+                "Detailed",
+                "Step-by-step"
+            ],
+            key="ai_response_style"
+        )
+
+        st.subheader("✍️ Custom Instructions")
+
+        st.text_area(
+            "Tell your AI how you want it to behave",
+            key="ai_custom_instructions",
+            placeholder=(
+                "Example: Speak slowly, use humour, "
+                "explain things simply and make stories dramatic."
+            )
+        )
+
+        st.success("Your preferences are saved for this session.")
+
+    st.divider()
+
+    # CHAT LAYOUT
+    history_column, chat_column = st.columns([1, 2])
+
+    with history_column:
+
+        st.subheader("📚 Chat History")
+
+        if st.button("➕ New Chat", use_container_width=True):
+            create_conversation()
+            st.rerun()
+
+        for chat in st.session_state.conversations:
+
+            is_active = (
+                chat["id"] == st.session_state.active_chat_id
+            )
+
+            button_label = (
+                "🟢 " if is_active else "💬 "
+            ) + chat["title"]
+
+            if st.button(
+                button_label,
+                key="history_" + chat["id"],
+                use_container_width=True
+            ):
+                st.session_state.active_chat_id = chat["id"]
+                st.rerun()
+
+        st.divider()
+
+        # RENAME CONVERSATION
+        with st.expander("✏️ Rename Current Chat"):
+
+            new_title = st.text_input(
+                "Conversation name",
+                key="rename_chat_input"
+            )
+
+            if st.button("Save Name"):
+                if new_title.strip():
+                    active_chat["title"] = new_title.strip()
+                    st.rerun()
+
+        # DELETE CURRENT CONVERSATION
+        if st.button("🗑️ Delete Current Chat"):
+            st.session_state.conversations = [
+                chat for chat in st.session_state.conversations
+                if chat["id"] != st.session_state.active_chat_id
+            ]
+
+            st.session_state.active_chat_id = None
+
+            if not st.session_state.conversations:
+                create_conversation()
+
+            st.rerun()
+
+        # CLEAR ALL HISTORY
+        if st.button("🧹 Clear All History"):
+            st.session_state.conversations = []
+            create_conversation()
+            st.rerun()
+
+    with chat_column:
+
+        st.subheader("💬 Conversation")
+
+        st.caption(
+            "Personality: " + st.session_state.ai_personality
+        )
+
+        # DISPLAY MESSAGES
+        for message in active_chat["messages"]:
+
+            with st.chat_message(message["role"]):
+                st.write(message["content"])
+
+        # MESSAGE INPUT
+        prompt = st.chat_input(
+            "Ask your Personal Assistant..."
+        )
+
+        if prompt:
+
+            active_chat["messages"].append({
+                "role": "user",
+                "content": prompt
+            })
+
+            # SET CONVERSATION TITLE
+            if active_chat["title"] == "New Conversation":
+                active_chat["title"] = prompt[:30]
+
+            # PROTOTYPE RESPONSE
+            personality = st.session_state.ai_personality
+            response_style = st.session_state.ai_response_style
+
+            reply = (
+                f"Thank you for your message! 🤖\n\n"
+                f"Your selected personality is: {personality}.\n\n"
+                f"Your preferred response style is: "
+                f"{response_style}.\n\n"
+                "I have received your message successfully. "
+                "My real AI engine will be connected in a future "
+                "update. Your conversation is being demonstrated "
+                "in this prototype."
+            )
+
+            if st.session_state.ai_custom_instructions:
+                reply += (
+                    "\n\nYour custom instructions have been "
+                    "saved for future AI integration."
+                )
+
+            active_chat["messages"].append({
+                "role": "assistant",
+                "content": reply
+            })
+
+            active_chat["updated"] = datetime.now().strftime(
+                "%d %b %Y, %H:%M"
+            )
+
+            st.rerun()
+
+    st.divider()
+
+    st.caption(
+        "Personal Assistant | AI engine and permanent "
+        "database storage will be connected in future updates."
+    )
+
 
 
 # WEBSITE CREATOR
