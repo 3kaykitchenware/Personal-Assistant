@@ -314,44 +314,50 @@ elif page == "AI Assistant":
             if active_chat["title"] == "New Conversation":
                 active_chat["title"] = prompt[:30]
 
-            # PROTOTYPE RESPONSE
-            personality = st.session_state.ai_personality
-            response_style = st.session_state.ai_response_style
+            
+        # REAL AI RESPONSE THROUGH OPENROUTER
 
-            reply = (
-                f"Thank you for your message! 🤖\n\n"
-                f"Your selected personality is: {personality}.\n\n"
-                f"Your preferred response style is: "
-                f"{response_style}.\n\n"
-                "I have received your message successfully. "
-                "My real AI engine will be connected in a future "
-                "update. Your conversation is being demonstrated "
-                "in this prototype."
-            )
+personality = st.session_state.ai_personality
+response_style = st.session_state.ai_response_style
+custom_instructions = st.session_state.ai_custom_instructions
 
-            if st.session_state.ai_custom_instructions:
-                reply += (
-                    "\n\nYour custom instructions have been "
-                    "saved for future AI integration."
-                )
+system_prompt = (
+    f"You are Personal Assistant. "
+    f"Your personality is {personality}. "
+    f"Your response style is {response_style}. "
+    f"Follow these additional instructions when appropriate: "
+    f"{custom_instructions}"
+)
 
-            active_chat["messages"].append({
-                "role": "assistant",
-                "content": reply
-            })
+provider_messages = [
+    {
+        "role": "system",
+        "content": system_prompt
+    }
+] + active_chat["messages"]
 
-            active_chat["updated"] = datetime.now().strftime(
-                "%d %b %Y, %H:%M"
-            )
+try:
+    reply = ask_openrouter(provider_messages)
 
-            st.rerun()
+    if not reply or not reply.strip():
+        raise ValueError("The AI returned an empty response.")
 
-    st.divider()
+    active_chat["messages"].append({
+        "role": "assistant",
+        "content": reply
+    })
 
+except Exception as error:
+    st.error("Sorry, I couldn't connect to the AI service.")
     st.caption(
-        "Personal Assistant | AI engine and permanent "
-        "database storage will be connected in future updates."
+        f"Technical detail: {type(error).__name__}"
     )
+else:
+    active_chat["updated"] = datetime.now().strftime(
+        "%d %b %Y, %H:%M"
+    )
+    st.rerun()
+
 
 
 
