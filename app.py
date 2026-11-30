@@ -1,6 +1,30 @@
 
 import streamlit as st
 
+import requests
+
+
+def ask_openrouter(messages):
+    api_key = st.secrets["openrouter"]["api_key"]
+
+    response = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "model": "openrouter/free",
+            "messages": messages
+        },
+        timeout=60
+    )
+
+    response.raise_for_status()
+
+    result = response.json()
+    return result["choices"][0]["message"]["content"]
+
 st.set_page_config(
     page_title="Personal Assistant",
     page_icon="🤖",
