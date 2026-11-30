@@ -298,13 +298,13 @@ elif page == "AI Assistant":
             with st.chat_message(message["role"]):
                 st.write(message["content"])
 
+        
         # MESSAGE INPUT
         prompt = st.chat_input(
             "Ask your Personal Assistant..."
         )
 
         if prompt:
-
             active_chat["messages"].append({
                 "role": "user",
                 "content": prompt
@@ -314,49 +314,49 @@ elif page == "AI Assistant":
             if active_chat["title"] == "New Conversation":
                 active_chat["title"] = prompt[:30]
 
-            
-        # REAL AI RESPONSE THROUGH OPENROUTER
+            # REAL AI RESPONSE THROUGH OPENROUTER
+            personality = st.session_state.ai_personality
+            response_style = st.session_state.ai_response_style
+            custom_instructions = st.session_state.ai_custom_instructions
 
-personality = st.session_state.ai_personality
-response_style = st.session_state.ai_response_style
-custom_instructions = st.session_state.ai_custom_instructions
+            system_prompt = (
+                f"You are Personal Assistant. "
+                f"Your personality is {personality}. "
+                f"Your response style is {response_style}. "
+                f"Follow these additional instructions when appropriate: "
+                f"{custom_instructions}"
+            )
 
-system_prompt = (
-    f"You are Personal Assistant. "
-    f"Your personality is {personality}. "
-    f"Your response style is {response_style}. "
-    f"Follow these additional instructions when appropriate: "
-    f"{custom_instructions}"
-)
+            provider_messages = [
+                {
+                    "role": "system",
+                    "content": system_prompt
+                }
+            ] + active_chat["messages"]
 
-provider_messages = [
-    {
-        "role": "system",
-        "content": system_prompt
-    }
-] + active_chat["messages"]
+            try:
+                reply = ask_openrouter(provider_messages)
 
-try:
-    reply = ask_openrouter(provider_messages)
+                if not reply or not reply.strip():
+                    raise ValueError("The AI returned an empty response.")
 
-    if not reply or not reply.strip():
-        raise ValueError("The AI returned an empty response.")
+                active_chat["messages"].append({
+                    "role": "assistant",
+                    "content": reply
+                })
 
-    active_chat["messages"].append({
-        "role": "assistant",
-        "content": reply
-    })
+                active_chat["updated"] = datetime.now().strftime(
+                    "%d %b %Y, %H:%M"
+                )
 
-except Exception as error:
-    st.error("Sorry, I couldn't connect to the AI service.")
-    st.caption(
-        f"Technical detail: {type(error).__name__}"
-    )
-else:
-    active_chat["updated"] = datetime.now().strftime(
-        "%d %b %Y, %H:%M"
-    )
-    st.rerun()
+                st.rerun()
+
+            except Exception as error:
+                st.error("Sorry, I couldn't connect to the AI service.")
+                st.caption(
+                    f"Technical detail: {type(error).__name__}"
+                )
+
 
 
 
