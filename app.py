@@ -352,7 +352,7 @@ PERSONALITY: {personality}
 RESPONSE STYLE: {response_style}
 ADDITIONAL USER INSTRUCTIONS: {custom_instructions}
 """
-provider_messages = [
+            provider_messages = [
                 {
                     "role": "system",
                     "content": system_prompt
@@ -369,18 +369,6 @@ provider_messages = [
                     "role": "assistant",
                     "content": reply
                 })
-
-                active_chat["updated"] = datetime.now().strftime(
-                    "%d %b %Y, %H:%M"
-                )
-
-                st.rerun()
-
-            except Exception as error:
-                st.error("Sorry, I couldn't connect to the AI service.")
-                st.caption(
-                    f"Technical detail: {type(error).__name__}"
-                )
 
 
 
