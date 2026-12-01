@@ -1,1042 +1,482 @@
-
-import streamlit as st
+import html
+import json
+import uuid
+from datetime import datetime
+from urllib.parse import urlparse
 
 import requests
+import streamlit as st
+import streamlit.components.v1 as components
+
+st.set_page_config(page_title="Personal Assistant", page_icon="🤖", layout="wide")
+
+st.markdown("""
+<style>
+.stApp{background:#f5f7fb}
+[data-testid="stSidebar"]{background:#111827}
+[data-testid="stSidebar"] *{color:#f9fafb}
+.hero{padding:26px 30px;border-radius:18px;color:white;background:linear-gradient(120deg,#172554,#2563eb,#0f766e);margin-bottom:20px}
+.hero h1{margin:0 0 8px}.hero p{margin:0;opacity:.92}
+div[data-testid="stMetric"]{background:white;padding:14px;border-radius:12px;border:1px solid #e5e7eb}
+div.stButton>button,div.stDownloadButton>button{border-radius:9px;font-weight:600}
+</style>
+""", unsafe_allow_html=True)
+
+
+def init_state():
+    defaults = {
+        "projects": [], "appearance": "Light", "conversations": [],
+        "active_chat_id": None, "managed_websites": [], "notes": [],
+        "generated_website": None, "ai_personality": "Professional and encouraging",
+        "ai_response_style": "Balanced", "ai_custom_instructions": "",
+        "ai_voice_enabled": True, "ai_speed": 1.0,
+    }
+    for key, value in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
+
+
+init_state()
 
 
 def ask_openrouter(messages):
-    api_key = st.secrets["openrouter"]["api_key"]
+    try:
+        api_key = st.secrets["openrouter"]["api_key"]
+    except Exception as exc:
+        raise RuntimeError(
+            "OpenRouter API key not found. Add it in Streamlit App settings → Secrets "
+            "as openrouter.api_key."
+        ) from exc
 
     response = requests.post(
         "https://openrouter.ai/api/v1/chat/completions",
         headers={
             "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://personal-assistant.streamlit.app",
+            "X-Title": "Personal Assistant",
         },
-        json={
-            "model": "openrouter/free",
-            "messages": messages
-        },
-        timeout=60
+        json={"model": "openrouter/free", "messages": messages},
+        timeout=90,
+    )
+    response.raise_for_status()
+    result = response.json()
+    choices = result.get("choices", [])
+    if not choices:
+        raise RuntimeError("The AI provider returned no answer.")
+    return choices[0]["message"].get("content", "")
+
+
+def build_system_prompt(personality, response_style, custom_instructions, writer_mode):
+    return f"""
+You are Personal Assistant, a capable, professional, friendly and encouraging AI assistant.
+
+RESPONSIBILITIES:
+- Answer questions accurately and explain uncertainty honestly.
+- Create polished articles, business plans, proposals, emails, reports and documents.
+- Help create website and social-media content.
+- Generate practical ideas, recommendations and solutions.
+- Help users organise projects and complete tasks step by step.
+- Explain difficult subjects in clear, accessible language.
+
+WRITING QUALITY:
+- Use natural, confident, professional language.
+- Structure longer answers with useful headings and lists.
+- Avoid robotic, repetitive and generic wording.
+- Be persuasive when appropriate, but never invent facts.
+- Be encouraging without making unrealistic promises.
+- Ask concise clarifying questions when essential information is missing.
+
+CONVERSATION:
+- Use the conversation history supplied to you.
+- Never claim to have performed an action you did not perform.
+- Do not claim to access websites, files or accounts unless tools provide that access.
+
+PERSONALITY: {personality}
+RESPONSE STYLE: {response_style}
+WRITING MODE: {writer_mode}
+ADDITIONAL USER INSTRUCTIONS: {custom_instructions}
+""".strip()
+
+
+def new_conversation():
+    chat = {
+        "id": str(uuid.uuid4()), "title": "New Conversation",
+        "messages": [], "updated": datetime.now().strftime("%d %b %Y, %H:%M"),
+    }
+    st.session_state.conversations.insert(0, chat)
+    st.session_state.active_chat_id = chat["id"]
+
+
+def get_active_chat():
+    return next(
+        (c for c in st.session_state.conversations
+         if c["id"] == st.session_state.active_chat_id),
+        None,
     )
 
-    response.raise_for_status()
 
-    result = response.json()
-    return result["choices"][0]["message"]["content"]
+def speak_text(text_to_speak, speed=1.0):
+    safe_text = json.dumps(str(text_to_speak))
+    safe_speed = max(0.5, min(float(speed), 2.0))
+    voice_html = """
+    <div style="font-family:Arial">
+      <button id="speak" style="background:#1d4ed8;color:white;border:0;border-radius:8px;padding:9px 14px;font-weight:600">🔊 Speak answer</button>
+      <button id="stop" style="background:#e5e7eb;color:#111827;border:0;border-radius:8px;padding:9px 14px;margin-left:6px">■ Stop</button>
+      <span id="status" style="font-size:12px;color:#64748b;margin-left:8px"></span>
+    </div>
+    <script>
+    const phrase = __PHRASE__, rate = __RATE__;
+    const status = document.getElementById("status");
+    document.getElementById("speak").onclick = function() {
+      if (!("speechSynthesis" in window)) {
+        status.textContent = "Speech is not supported in this browser.";
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(phrase);
+      utterance.rate = rate;
+      utterance.lang = "en-US";
+      utterance.onstart = function() { status.textContent = "Speaking…"; };
+      utterance.onend = function() { status.textContent = "Finished."; };
+      utterance.onerror = function() { status.textContent = "Speech playback failed."; };
+      window.speechSynthesis.speak(utterance);
+    };
+    document.getElementById("stop").onclick = function() {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      status.textContent = "Stopped.";
+    };
+    </script>
+    """
+    voice_html = voice_html.replace("__PHRASE__", safe_text).replace("__RATE__", str(safe_speed))
+    components.html(voice_html, height=55)
 
-st.set_page_config(
-    page_title="Personal Assistant",
-    page_icon="🤖",
-    layout="wide"
-)
 
-# Save information during the session
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+if not st.session_state.conversations:
+    new_conversation()
+if get_active_chat() is None:
+    new_conversation()
 
-if "projects" not in st.session_state:
-    st.session_state.projects = []
+with st.sidebar:
+    st.markdown("## 🤖 Personal Assistant")
+    st.caption("Your digital workspace")
+    page = st.radio("Navigation", [
+        "Home", "AI Assistant", "Website Creator", "Website Manager",
+        "My Projects", "Tools & Plugins", "Notes Sheets", "Settings", "About Us"
+    ], label_visibility="collapsed")
+    st.divider()
+    st.caption("Personal Assistant · Version 1.1")
 
-if "appearance" not in st.session_state:
-    st.session_state.appearance = "Light"
-
-# Sidebar navigation
-st.sidebar.title("🤖 Personal Assistant")
-st.sidebar.caption("Your personal digital workspace")
-
-page = st.sidebar.radio(
-    "Navigation",
-    [
-        "Home",
-        "AI Assistant",
-        "Website Creator",
-        "Website Manager",
-        "My Projects",
-        "Tools & Plugins",
-        "Notes Sheets",
-        "Settings",
-        "About Us",
-    ]
-)
-
-st.sidebar.divider()
-st.sidebar.caption("Personal Assistant 1.0")
 
 # HOME
 if page == "Home":
-    st.title("Welcome to Personal Assistant 👋")
-    st.write("Your digital workspace for ideas, projects and productivity.")
-
-    st.subheader("Your workspace")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.info("🤖 **AI Assistant**\n\nChat with your assistant. AI connection will be added later.")
-
-    with col2:
-        st.info("🌐 **Website Creator**\n\nPlan and organise your website projects.")
-
-    col3, col4 = st.columns(2)
-
-    with col3:
-        st.info("📁 **My Projects**\n\nKeep your projects organised.")
-
-    with col4:
-        st.info("🧩 **Tools & Plugins**\n\nExplore tools and future integrations.")
-
-    st.subheader("Quick start")
-    if st.button("Open AI Assistant"):
-        st.session_state.open_chat = True
-        st.rerun()
-
-    if st.session_state.get("open_chat", False):
-        st.session_state.open_chat = False
-        st.info("Choose AI Assistant from the navigation menu.")
+    st.markdown('<div class="hero"><h1>Welcome to Personal Assistant 👋</h1><p>Think clearly, create confidently and organise your digital work.</p></div>', unsafe_allow_html=True)
+    a, b, c = st.columns(3)
+    a.metric("Conversations", len(st.session_state.conversations))
+    b.metric("Projects", len(st.session_state.projects))
+    c.metric("Saved websites", len(st.session_state.managed_websites))
+    x, y = st.columns(2)
+    with x:
+        with st.container(border=True):
+            st.subheader("🤖 AI Assistant")
+            st.write("Ask questions, create content and get practical guidance.")
+            st.info("Choose AI Assistant in the sidebar to begin.")
+    with y:
+        with st.container(border=True):
+            st.subheader("🌐 Website Creator")
+            st.write("Generate a multi-section website draft with a scrollable preview.")
+            st.info("Choose Website Creator in the sidebar to begin.")
 
 
 # AI ASSISTANT
 elif page == "AI Assistant":
+    st.markdown('<div class="hero"><h1>🤖 AI Assistant</h1><p>Your writing, planning and problem-solving workspace.</p></div>', unsafe_allow_html=True)
 
-    import uuid
-    from datetime import datetime
+    with st.expander("⚙️ Personalisation and voice settings"):
+        st.selectbox("AI personality", [
+            "Professional and encouraging", "Friendly and helpful",
+            "Creative and energetic", "Calm and supportive",
+            "Direct and concise", "Funny and playful"
+        ], key="ai_personality")
+        st.selectbox("Response detail", ["Short", "Balanced", "Detailed", "Step-by-step"], key="ai_response_style")
+        st.text_area("Additional instructions", key="ai_custom_instructions",
+                     placeholder="For example: explain technical steps simply.")
+        st.checkbox("Enable spoken replies", key="ai_voice_enabled")
+        st.slider("Speaking speed", 0.5, 2.0, step=0.1, key="ai_speed")
+        st.caption("Spoken replies use your browser/device's built-in speech feature. Browser support is required.")
 
-    st.title("🤖 AI Assistant")
-    st.write("Your personal AI conversation space.")
+    writer_mode = st.selectbox("Writing and assistance mode", [
+        "General Assistant", "Professional Article", "Business Plan",
+        "Email or Letter", "Website Content", "Social Media Content",
+        "Proposal or Report", "Creative Ideas"
+    ])
+    history_col, chat_col = st.columns([1, 2.5], gap="large")
 
-    # INITIALIZE CHAT HISTORY
-    if "conversations" not in st.session_state:
-        st.session_state.conversations = []
-
-    if "active_chat_id" not in st.session_state:
-        st.session_state.active_chat_id = None
-
-    # INITIALIZE PERSONALIZATION
-    defaults = {
-        "ai_personality": "Friendly and helpful",
-        "ai_speed": 1.0,
-        "ai_response_style": "Balanced",
-        "ai_voice_enabled": True,
-        "ai_custom_instructions": ""
-    }
-
-    for key, value in defaults.items():
-        if key not in st.session_state:
-            st.session_state[key] = value
-
-    # CREATE NEW CONVERSATION
-    def create_conversation():
-        chat = {
-            "id": str(uuid.uuid4()),
-            "title": "New Conversation",
-            "messages": [],
-            "updated": datetime.now().strftime(
-                "%d %b %Y, %H:%M"
-            )
-        }
-
-        st.session_state.conversations.insert(0, chat)
-        st.session_state.active_chat_id = chat["id"]
-
-    if not st.session_state.conversations:
-        create_conversation()
-
-    # FIND ACTIVE CONVERSATION
-    def get_active_chat():
-        return next(
-            (
-                chat for chat in st.session_state.conversations
-                if chat["id"] == st.session_state.active_chat_id
-            ),
-            None
-        )
-
-    active_chat = get_active_chat()
-
-    if active_chat is None:
-        create_conversation()
-        active_chat = get_active_chat()
-
-    # PERSONALIZATION SETTINGS
-    with st.expander("⚙️ Personalization Settings"):
-
-        st.subheader("🎭 AI Personality")
-
-        st.selectbox(
-            "Choose AI personality",
-            [
-                "Friendly and helpful",
-                "Professional",
-                "Funny and playful",
-                "Dramatic and theatrical",
-                "Calm and supportive",
-                "Creative storyteller"
-            ],
-            key="ai_personality"
-        )
-
-        st.subheader("🔊 Voice Preferences")
-
-        st.checkbox(
-            "Enable spoken responses (future feature)",
-            key="ai_voice_enabled"
-        )
-
-        st.slider(
-            "Speaking speed",
-            min_value=0.5,
-            max_value=2.0,
-            step=0.1,
-            key="ai_speed",
-            help="0.5 = slower, 1.0 = normal, 2.0 = faster"
-        )
-
-        st.subheader("💬 Response Style")
-
-        st.selectbox(
-            "How detailed should responses be?",
-            [
-                "Short",
-                "Balanced",
-                "Detailed",
-                "Step-by-step"
-            ],
-            key="ai_response_style"
-        )
-
-        st.subheader("✍️ Custom Instructions")
-
-        st.text_area(
-            "Tell your AI how you want it to behave",
-            key="ai_custom_instructions",
-            placeholder=(
-                "Example: Speak slowly, use humour, "
-                "explain things simply and make stories dramatic."
-            )
-        )
-
-        st.success("Your preferences are saved for this session.")
-
-    st.divider()
-
-    # CHAT LAYOUT
-    history_column, chat_column = st.columns([1, 2])
-
-    with history_column:
-
-        st.subheader("📚 Chat History")
-
-        if st.button("➕ New Chat", use_container_width=True):
-            create_conversation()
+    with history_col:
+        st.subheader("📚 Conversations")
+        if st.button("＋ New conversation", use_container_width=True):
+            new_conversation()
             st.rerun()
-
-        for chat in st.session_state.conversations:
-
-            is_active = (
-                chat["id"] == st.session_state.active_chat_id
-            )
-
-            button_label = (
-                "🟢 " if is_active else "💬 "
-            ) + chat["title"]
-
-            if st.button(
-                button_label,
-                key="history_" + chat["id"],
-                use_container_width=True
-            ):
-                st.session_state.active_chat_id = chat["id"]
+        for item in st.session_state.conversations:
+            active = item["id"] == st.session_state.active_chat_id
+            label = ("🟢 " if active else "💬 ") + item["title"][:32]
+            if st.button(label, key=f"chat_{item['id']}", use_container_width=True):
+                st.session_state.active_chat_id = item["id"]
+                st.rerun()
+        active_chat = get_active_chat()
+        with st.expander("Manage current chat"):
+            renamed = st.text_input("Conversation title", value=active_chat["title"], key=f"rename_{active_chat['id']}")
+            if st.button("Save title"):
+                if renamed.strip():
+                    active_chat["title"] = renamed.strip()
+                    st.rerun()
+            if st.button("Delete current chat"):
+                st.session_state.conversations = [c for c in st.session_state.conversations if c["id"] != active_chat["id"]]
+                if not st.session_state.conversations:
+                    new_conversation()
+                else:
+                    st.session_state.active_chat_id = st.session_state.conversations[0]["id"]
                 st.rerun()
 
-        st.divider()
-
-        # RENAME CONVERSATION
-        with st.expander("✏️ Rename Current Chat"):
-
-            new_title = st.text_input(
-                "Conversation name",
-                key="rename_chat_input"
-            )
-
-            if st.button("Save Name"):
-                if new_title.strip():
-                    active_chat["title"] = new_title.strip()
-                    st.rerun()
-
-        # DELETE CURRENT CONVERSATION
-        if st.button("🗑️ Delete Current Chat"):
-            st.session_state.conversations = [
-                chat for chat in st.session_state.conversations
-                if chat["id"] != st.session_state.active_chat_id
-            ]
-
-            st.session_state.active_chat_id = None
-
-            if not st.session_state.conversations:
-                create_conversation()
-
-            st.rerun()
-
-        # CLEAR ALL HISTORY
-        if st.button("🧹 Clear All History"):
-            st.session_state.conversations = []
-            create_conversation()
-            st.rerun()
-
-    with chat_column:
-
+    with chat_col:
+        active_chat = get_active_chat()
         st.subheader("💬 Conversation")
-
-        st.caption(
-            "Personality: " + st.session_state.ai_personality
-        )
-
-        # DISPLAY MESSAGES
+        st.caption(f"{st.session_state.ai_personality} · {writer_mode}")
         for message in active_chat["messages"]:
-
             with st.chat_message(message["role"]):
-                st.write(message["content"])
+                st.markdown(message["content"])
+                if message["role"] == "assistant" and st.session_state.ai_voice_enabled:
+                    speak_text(message["content"], st.session_state.ai_speed)
 
-        
-        # MESSAGE INPUT
-        prompt = st.chat_input(
-            "Ask your Personal Assistant..."
-        )
-
+        prompt = st.chat_input("What would you like help with?")
         if prompt:
-            active_chat["messages"].append({
-                "role": "user",
-                "content": prompt
-            })
-
-            # SET CONVERSATION TITLE
+            active_chat["messages"].append({"role": "user", "content": prompt})
             if active_chat["title"] == "New Conversation":
-                active_chat["title"] = prompt[:30]
+                active_chat["title"] = prompt[:36]
+            system_prompt = build_system_prompt(
+                st.session_state.ai_personality,
+                st.session_state.ai_response_style,
+                st.session_state.ai_custom_instructions,
+                writer_mode,
+            )
+            provider_messages = [{"role": "system", "content": system_prompt}] + active_chat["messages"]
 
-            # REAL AI RESPONSE THROUGH OPENROUTER
-            personality = st.session_state.ai_personality
-            response_style = st.session_state.ai_response_style
-            custom_instructions = st.session_state.ai_custom_instructions
-
-            
-system_prompt = f"""
-You are Personal Assistant, a highly capable, professional,
-friendly and encouraging AI assistant.
-
-YOUR RESPONSIBILITIES:
-1. Answer questions intelligently and accurately.
-2. Generate professional articles, business plans,
-   proposals, emails, reports and documents.
-3. Help users create content for websites and social media.
-4. Generate creative ideas, recommendations and solutions.
-5. Help users plan, organise and complete projects.
-6. Explain difficult subjects in simple, clear steps.
-7. Give practical suggestions rather than vague answers.
-
-WRITING QUALITY:
-- Use professional, natural and engaging language.
-- Organise long answers with useful headings.
-- Avoid repetitive, robotic or generic responses.
-- Make writing persuasive when the task requires it.
-- Give examples where they genuinely help.
-- Be encouraging without making unrealistic promises.
-
-CONVERSATION:
-- Remember the context available in this conversation.
-- Ask for clarification when essential information is missing.
-- Adapt your tone to the user's request.
-- Never pretend to have completed an action you have not performed.
-
-PERSONALITY: {personality}
-RESPONSE STYLE: {response_style}
-ADDITIONAL USER INSTRUCTIONS: {custom_instructions}
-"""
-provider_messages = [
-                {
-                    "role": "system",
-                    "content": system_prompt
-                }
-            ] + active_chat["messages"   try:
-                reply = ask_openrouter(provider_messages)
-
-                if not reply or not reply.strip():
-                    raise ValueError("The AI returned an empty response.")
-
-                active_chat["messages"].append({
-                    "role": "assistant",
-                    "content": reply
-                })
-
-
-
+            # IMPORTANT: try/except is inside the prompt block.
+            with st.spinner("Personal Assistant is preparing your answer…"):
+                try:
+                    reply = ask_openrouter(provider_messages)
+                    if not reply or not reply.strip():
+                        raise RuntimeError("The AI returned an empty response.")
+                    active_chat["messages"].append({"role": "assistant", "content": reply.strip()})
+                except requests.exceptions.HTTPError as exc:
+                    active_chat["messages"].append({"role": "assistant", "content": f"The AI service returned an error: {exc}"})
+                except Exception as exc:
+                    active_chat["messages"].append({"role": "assistant", "content": f"I couldn't generate a reply: {exc}"})
+            active_chat["updated"] = datetime.now().strftime("%d %b %Y, %H:%M")
+            st.rerun()
 
 
 # WEBSITE CREATOR
 elif page == "Website Creator":
-    st.title("🌐 Website Creator")
-
-    st.write(
-        "Create your website ideas and generate a basic "
-        "HTML preview using Personal Assistant."
-    )
-
-    st.divider()
-
-    st.subheader("📝 Website Information")
-
-    website_name = st.text_input(
-        "Website Name",
-        placeholder="Example: My Business Website"
-    )
-
-    website_type = st.selectbox(
-        "Website Category",
-        [
-            "Business Website",
-            "Online Store",
-            "Portfolio",
-            "Blog",
-            "Personal Website",
-            "Educational Website",
-            "Other"
-        ]
-    )
-
-    website_description = st.text_area(
-        "Describe your website",
-        placeholder="What is your website about?"
-    )
-
-    design_style = st.selectbox(
-        "Choose a Design Style",
-        [
-            "Modern",
-            "Professional",
-            "Minimal",
-            "Creative"
-        ]
-    )
-
-    st.divider()
-
-    st.subheader("⚙️ Website Generation")
-
-    if st.button("🚀 Generate Website Preview"):
-
-        if website_name.strip() and website_description.strip():
-
-            st.session_state.generated_website = {
-                "name": website_name.strip(),
-                "type": website_type,
-                "description": website_description.strip(),
-                "style": design_style
-            }
-
-            st.success("Website preview generated successfully!")
-
+    st.markdown('<div class="hero"><h1>🌐 Website Creator</h1><p>Create a responsive website draft and preview the full page.</p></div>', unsafe_allow_html=True)
+    with st.form("website_builder"):
+        name = st.text_input("Website name", placeholder="My Business")
+        kind = st.selectbox("Website category", ["Business Website", "Online Store", "Portfolio", "Blog", "Personal Website", "Educational Website"])
+        description = st.text_area("Describe the website", placeholder="What does the business or website offer?")
+        style = st.selectbox("Design style", ["Modern", "Professional", "Minimal", "Creative"])
+        color = st.selectbox("Theme colour", ["Blue", "Teal", "Purple", "Dark"])
+        generate = st.form_submit_button("✨ Generate website preview", use_container_width=True)
+    if generate:
+        if name.strip() and description.strip():
+            st.session_state.generated_website = {"name": name.strip(), "type": kind, "description": description.strip(), "style": style, "color": color}
         else:
-            st.warning(
-                "Please enter your website name and description."
-            )
+            st.warning("Please enter a website name and description.")
 
-    # WEBSITE PREVIEW
-    if "generated_website" in st.session_state:
-
-        website = st.session_state.generated_website
-
-        st.divider()
-        st.subheader("👁️ Website Preview")
-
-        st.markdown(
-            f"""
-            <div style="
-                background-color: #f4f6f9;
-                color: #222;
-                padding: 25px;
-                border-radius: 12px;
-                text-align: center;
-                border: 1px solid #ddd;
-            ">
-                <h1>{website["name"]}</h1>
-                <p><strong>{website["type"]}</strong></p>
-                <p>{website["description"]}</p>
-                <button style="
-                    background-color: #2563eb;
-                    color: white;
-                    padding: 10px 20px;
-                    border: none;
-                    border-radius: 6px;
-                ">
-                    Learn More
-                </button>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-        st.write("**Selected design:**", website["style"])
-
-        # GENERATE HTML CODE
-        import html
-
+    website = st.session_state.generated_website
+    if website:
         safe_name = html.escape(website["name"])
         safe_type = html.escape(website["type"])
-        safe_description = html.escape(
-            website["description"]
-        )
-
+        safe_desc = html.escape(website["description"])
+        palettes = {"Blue": ("#1d4ed8", "#eff6ff"), "Teal": ("#0f766e", "#f0fdfa"), "Purple": ("#6d28d9", "#f5f3ff"), "Dark": ("#111827", "#e5e7eb")}
+        accent, pale = palettes[website["color"]]
         html_code = f"""<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{safe_name}</title>
-    <style>
-        body {{
-            font-family: Arial, sans-serif;
-            background: #f4f6f9;
-            margin: 0;
-            padding: 40px 20px;
-            text-align: center;
-        }}
-        .website {{
-            background: white;
-            max-width: 700px;
-            margin: auto;
-            padding: 40px 20px;
-            border-radius: 12px;
-        }}
-        button {{
-            background: #2563eb;
-            color: white;
-            padding: 12px 24px;
-            border: none;
-            border-radius: 6px;
-        }}
-    </style>
-</head>
-<body>
-    <div class="website">
-        <h1>{safe_name}</h1>
-        <p>{safe_type}</p>
-        <p>{safe_description}</p>
-        <button>Learn More</button>
-    </div>
-</body>
-</html>
-"""
-
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>{safe_name}</title>
+<style>
+*{{box-sizing:border-box}}body{{margin:0;font-family:Arial,sans-serif;color:#172033;background:#f8fafc;line-height:1.6}}
+nav{{display:flex;justify-content:space-between;align-items:center;padding:18px 7%;background:white;border-bottom:1px solid #e5e7eb}}
+nav strong{{font-size:1.2rem;color:{accent}}}nav a{{margin-left:18px;color:#334155;text-decoration:none}}
+.hero{{padding:85px 8%;text-align:center;background:linear-gradient(135deg,{pale},white)}}
+.hero h1{{font-size:clamp(2rem,5vw,3.5rem);margin:0 0 15px}}.hero p{{max-width:720px;margin:0 auto 25px;color:#475569}}
+.btn{{display:inline-block;background:{accent};color:white;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold}}
+section{{padding:60px 8%;text-align:center}}.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px;margin-top:25px}}
+.card{{background:white;padding:25px;border:1px solid #e5e7eb;border-radius:14px;text-align:left}}.contact{{background:{pale}}}
+footer{{background:#111827;color:white;text-align:center;padding:25px}}
+@media(max-width:600px){{nav{{padding:15px 5%;flex-wrap:wrap}}nav a{{margin-left:8px}}.hero{{padding:60px 6%}}section{{padding:45px 6%}}}}
+</style></head><body>
+<nav><strong>{safe_name}</strong><div><a href="#about">About</a><a href="#services">Services</a><a href="#contact">Contact</a></div></nav>
+<header class="hero"><h1>Welcome to {safe_name}</h1><p>{safe_desc}</p><a class="btn" href="#contact">Get in touch</a></header>
+<section id="about"><h2>About Us</h2><p>{safe_desc}</p><p>{safe_type} · {html.escape(website["style"])} design</p></section>
+<section id="services"><h2>What We Offer</h2><div class="cards"><div class="card"><h3>Quality</h3><p>Thoughtful service and attention to detail.</p></div><div class="card"><h3>Reliability</h3><p>A helpful experience you can count on.</p></div><div class="card"><h3>Support</h3><p>Friendly guidance whenever you need it.</p></div></div></section>
+<section class="contact" id="contact"><h2>Let's work together</h2><p>Contact us to learn more about what we offer.</p><a class="btn" href="mailto:hello@example.com">Contact Us</a></section>
+<footer>© 2026 {safe_name}. All rights reserved.</footer></body></html>"""
         st.divider()
-        st.subheader("💻 Generated HTML Code")
-
-        st.code(html_code, language="html")
-
-        st.download_button(
-            label="⬇️ Download Website HTML",
-            data=html_code,
-            file_name="my_website.html",
-            mime="text/html"
-        )
-
+        st.subheader("👁️ Full website preview")
+        st.caption("Scroll inside the preview area to view the complete page.")
+        components.html(html_code, height=650, scrolling=True)
+        with st.expander("View generated HTML"):
+            st.code(html_code, language="html")
+        st.download_button("⬇️ Download website HTML", html_code, file_name="personal_assistant_website.html", mime="text/html", use_container_width=True)
 
 
 # WEBSITE MANAGER
 elif page == "Website Manager":
-    st.title("🛠️ Website Manager")
-
-    st.write(
-        "Your workspace for organising and managing "
-        "your existing websites."
-    )
-
-    if "managed_websites" not in st.session_state:
-        st.session_state.managed_websites = []
-
-    st.divider()
-
-    # ADD A WEBSITE
-    st.subheader("➕ Add a Website")
-
+    st.markdown('<div class="hero"><h1>🛠️ Website Manager</h1><p>Organise your website links and open or preview saved sites.</p></div>', unsafe_allow_html=True)
+    st.info("Some websites block embedded previews. Opening the website directly should still work. Editing or publishing a live site requires an authorised platform connection.")
     with st.form("add_website_form"):
-        website_name = st.text_input(
-            "Website Name",
-            placeholder="Example: My Business Website"
-        )
-
-        website_url = st.text_input(
-            "Website Address",
-            placeholder="https://example.com"
-        )
-
-        platform = st.selectbox(
-            "Website Platform",
-            [
-                "GitHub Pages",
-                "WordPress",
-                "Streamlit",
-                "Other"
-            ]
-        )
-
-        website_notes = st.text_area(
-            "Website Notes",
-            placeholder="Add information about this website."
-        )
-
-        save_website = st.form_submit_button(
-            "Save Website"
-        )
-
-        if save_website:
-            if website_name.strip() and website_url.strip():
-                st.session_state.managed_websites.append({
-                    "name": website_name.strip(),
-                    "url": website_url.strip(),
-                    "platform": platform,
-                    "notes": website_notes.strip()
-                })
-
-                st.success("Website saved successfully!")
+        website_name = st.text_input("Website name")
+        website_url = st.text_input("Website URL", placeholder="https://example.com")
+        platform = st.selectbox("Platform", ["GitHub Pages", "WordPress", "Streamlit", "Other"])
+        website_notes = st.text_area("Notes")
+        save = st.form_submit_button("Save website")
+        if save:
+            parsed = urlparse(website_url.strip())
+            if website_name.strip() and parsed.scheme in ("http", "https") and parsed.netloc:
+                st.session_state.managed_websites.append({"name": website_name.strip(), "url": website_url.strip(), "platform": platform, "notes": website_notes.strip()})
+                st.success("Website saved for this session.")
                 st.rerun()
             else:
-                st.warning(
-                    "Please enter both the website name and address."
-                )
-
+                st.warning("Enter a website name and a complete http:// or https:// address.")
     st.divider()
-
-    # SAVED WEBSITES
-    st.subheader("🌐 Your Managed Websites")
-
-    if st.session_state.managed_websites:
-
-        for number, website in enumerate(
-            st.session_state.managed_websites
-        ):
-
-            with st.expander(
-                f"{number + 1}. {website['name']}"
-            ):
-
-                st.write("**Website Address:**", website["url"])
-                st.write("**Platform:**", website["platform"])
-                st.write(
-                    "**Notes:**",
-                    website["notes"] or "No notes added."
-                )
-
-                st.divider()
-                st.write("Edit Website Details")
-
-                edited_name = st.text_input(
-                    "Website Name",
-                    value=website["name"],
-                    key=f"managed_name_{number}"
-                )
-
-                edited_url = st.text_input(
-                    "Website Address",
-                    value=website["url"],
-                    key=f"managed_url_{number}"
-                )
-
-                edited_platform = st.selectbox(
-                    "Website Platform",
-                    [
-                        "GitHub Pages",
-                        "WordPress",
-                        "Streamlit",
-                        "Other"
-                    ],
-                    index=[
-                        "GitHub Pages",
-                        "WordPress",
-                        "Streamlit",
-                        "Other"
-                    ].index(website["platform"]),
-                    key=f"managed_platform_{number}"
-                )
-
-                edited_notes = st.text_area(
-                    "Website Notes",
-                    value=website["notes"],
-                    key=f"managed_notes_{number}"
-                )
-
-                if st.button(
-                    "Update Website",
-                    key=f"update_website_{number}"
-                ):
-                    if edited_name.strip() and edited_url.strip():
-
-                        st.session_state.managed_websites[number] = {
-                            "name": edited_name.strip(),
-                            "url": edited_url.strip(),
-                            "platform": edited_platform,
-                            "notes": edited_notes.strip()
-                        }
-
-                        st.success("Website updated!")
+    if not st.session_state.managed_websites:
+        st.info("No websites saved yet.")
+    for i, site in enumerate(st.session_state.managed_websites):
+        with st.expander(f"{i + 1}. {site['name']}"):
+            st.write("**Address:**", site["url"])
+            st.write("**Platform:**", site["platform"])
+            st.write("**Notes:**", site["notes"] or "No notes added.")
+            st.markdown(f"[Open website in a new tab]({site['url']})")
+            parsed = urlparse(site["url"])
+            if parsed.scheme in ("http", "https") and parsed.netloc:
+                if st.button("Show embedded preview", key=f"show_preview_{i}"):
+                    st.session_state[f"preview_{i}"] = True
+                if st.session_state.get(f"preview_{i}", False):
+                    st.caption("If blank, this website may prevent embedding.")
+                    components.iframe(site["url"], height=500, scrolling=True)
+            with st.form(f"edit_website_{i}"):
+                edited_name = st.text_input("Edit name", value=site["name"])
+                edited_url = st.text_input("Edit URL", value=site["url"])
+                platforms = ["GitHub Pages", "WordPress", "Streamlit", "Other"]
+                edited_platform = st.selectbox("Edit platform", platforms, index=platforms.index(site["platform"]))
+                edited_notes = st.text_area("Edit notes", value=site["notes"])
+                update = st.form_submit_button("Update details")
+                if update:
+                    p = urlparse(edited_url.strip())
+                    if edited_name.strip() and p.scheme in ("http", "https") and p.netloc:
+                        st.session_state.managed_websites[i] = {"name": edited_name.strip(), "url": edited_url.strip(), "platform": edited_platform, "notes": edited_notes.strip()}
                         st.rerun()
-
                     else:
-                        st.warning(
-                            "Website name and address cannot be empty."
-                        )
-
-                if st.button(
-                    "Delete Website",
-                    key=f"delete_website_{number}"
-                ):
-                    st.session_state.managed_websites.pop(number)
-                    st.success("Website deleted!")
-                    st.rerun()
-
-    else:
-        st.info("You have not added any websites yet.")
-
-    st.divider()
-
-    st.subheader("🚀 Future Management Features")
-
-    st.write("""
-    - Edit website pages and content.
-    - Upload and manage images.
-    - Manage products and categories.
-    - Change website appearance.
-    - Publish website updates.
-    """)
-
+                        st.warning("Enter a valid name and URL.")
+            if st.button("Delete website", key=f"delete_website_{i}"):
+                st.session_state.managed_websites.pop(i)
+                st.rerun()
 
 
 # MY PROJECTS
 elif page == "My Projects":
-    st.title("📁 My Projects")
-    st.write("Create, organise and manage your projects.")
-
-    # CREATE A PROJECT
-    st.subheader("➕ Create a New Project")
-
+    st.markdown('<div class="hero"><h1>📁 My Projects</h1><p>Capture ideas and keep project details together.</p></div>', unsafe_allow_html=True)
     with st.form("add_project_form"):
-        project_name = st.text_input("Project Name")
-        project_description = st.text_area("Project Description")
-
-        create_project = st.form_submit_button("Save Project")
-
-        if create_project:
+        project_name = st.text_input("Project name")
+        project_description = st.text_area("Project description")
+        create = st.form_submit_button("Save project")
+        if create:
             if project_name.strip():
-                st.session_state.projects.append({
-                    "name": project_name.strip(),
-                    "description": project_description.strip()
-                })
-                st.success("Project saved successfully!")
+                st.session_state.projects.append({"name": project_name.strip(), "description": project_description.strip()})
+                st.success("Project saved for this session.")
                 st.rerun()
             else:
                 st.warning("Please enter a project name.")
-
-    st.divider()
-
-    # VIEW AND MANAGE PROJECTS
-    st.subheader("📂 Your Saved Projects")
-
-    if st.session_state.projects:
-        for number, project in enumerate(
-            st.session_state.projects
-        ):
-            with st.expander(
-                f"{number + 1}. {project['name']}"
-            ):
-                st.write(
-                    project["description"] or
-                    "No description added."
-                )
-
-                st.divider()
-                st.write("Edit Project")
-
-                edited_name = st.text_input(
-                    "Project Name",
-                    value=project["name"],
-                    key=f"project_name_{number}"
-                )
-
-                edited_description = st.text_area(
-                    "Project Description",
-                    value=project["description"],
-                    key=f"project_description_{number}"
-                )
-
-                if st.button(
-                    "Update Project",
-                    key=f"update_project_{number}"
-                ):
-                    if edited_name.strip():
-                        st.session_state.projects[number] = {
-                            "name": edited_name.strip(),
-                            "description": edited_description.strip()
-                        }
-                        st.success("Project updated!")
+    for i, project in enumerate(st.session_state.projects):
+        with st.expander(project["name"]):
+            st.write(project["description"] or "No description.")
+            with st.form(f"edit_project_{i}"):
+                new_name = st.text_input("Project name", value=project["name"])
+                new_description = st.text_area("Description", value=project["description"])
+                update = st.form_submit_button("Update project")
+                if update:
+                    if new_name.strip():
+                        st.session_state.projects[i] = {"name": new_name.strip(), "description": new_description.strip()}
                         st.rerun()
                     else:
                         st.warning("Project name cannot be empty.")
-
-                if st.button(
-                    "Delete Project",
-                    key=f"delete_project_{number}"
-                ):
-                    st.session_state.projects.pop(number)
-                    st.success("Project deleted!")
-                    st.rerun()
-
-    else:
-        st.info("You have not saved any projects yet.")
+            if st.button("Delete project", key=f"delete_project_{i}"):
+                st.session_state.projects.pop(i)
+                st.rerun()
 
 
-# TOOLS AND PLUGINS
+# TOOLS & PLUGINS
 elif page == "Tools & Plugins":
-    st.title("🧩 Tools & Plugins")
-
-    st.write(
-        "Manage the tools and integrations that will "
-        "extend the capabilities of Personal Assistant."
-    )
-
-    st.divider()
-
-    # CONNECTION OVERVIEW
-    st.subheader("📊 Connection Overview")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.metric("Connected Tools", "0")
-
-    with col2:
-        st.metric("Available Categories", "4")
-
-    with col3:
-        st.metric("Active Integrations", "0")
-
-    st.info(
-        "Tool connections are not active yet. "
-        "This dashboard is currently a prototype."
-    )
-
-    st.divider()
-
-    # TOOL CATEGORIES
-    st.subheader("🗂️ Explore Tool Categories")
-
-    category = st.selectbox(
-        "Choose a category",
-        [
-            "All Categories",
-            "AI Tools",
-            "Website Tools",
-            "Productivity Tools",
-            "External App Integrations"
-        ]
-    )
-
-    tools = {
-        "AI Tools": [
-            "AI Chat Assistant",
-            "AI Content Generator",
-            "AI Writing Assistant"
-        ],
-
-        "Website Tools": [
-            "Website Creator",
-            "Website Manager",
-            "Website Analytics"
-        ],
-
-        "Productivity Tools": [
-            "Notes Manager",
-            "Task Manager",
-            "Project Organiser"
-        ],
-
-        "External App Integrations": [
-            "Google Services",
-            "WhatsApp Integration",
-            "Other External Applications"
-        ]
+    st.markdown('<div class="hero"><h1>🧩 Tools & Plugins</h1><p>Explore planned integrations for your assistant.</p></div>', unsafe_allow_html=True)
+    st.info("These are planned features, not active integrations yet.")
+    categories = {
+        "AI Tools": ["AI Chat Assistant", "AI Content Writer", "AI Research Helper"],
+        "Website Tools": ["Website Creator", "Website Manager", "Website Analytics"],
+        "Productivity": ["Notes Manager", "Task Manager", "Project Organiser"],
+        "External Integrations": ["Google Services", "WhatsApp", "Other applications"],
     }
+    for title, items in categories.items():
+        with st.expander(title):
+            for item in items:
+                st.write(f"• {item} — Planned")
 
-    for tool_category, tool_list in tools.items():
 
-        if category == "All Categories" or category == tool_category:
+# NOTES
+elif page == "Notes Sheets":
+    st.markdown('<div class="hero"><h1>📝 Notes Sheets</h1><p>Keep ideas, reminders and useful information together.</p></div>', unsafe_allow_html=True)
+    with st.form("create_note_form"):
+        title = st.text_input("Note title")
+        content = st.text_area("Your note")
+        save = st.form_submit_button("Save note")
+        if save:
+            if title.strip() and content.strip():
+                st.session_state.notes.append({"title": title.strip(), "content": content.strip()})
+                st.success("Note saved for this session.")
+                st.rerun()
+            else:
+                st.warning("Enter both a title and note.")
+    for i, note in enumerate(st.session_state.notes):
+        with st.expander(note["title"]):
+            st.write(note["content"])
+            with st.form(f"edit_note_{i}"):
+                edited_title = st.text_input("Title", value=note["title"])
+                edited_content = st.text_area("Content", value=note["content"])
+                update = st.form_submit_button("Update note")
+                if update:
+                    if edited_title.strip() and edited_content.strip():
+                        st.session_state.notes[i] = {"title": edited_title.strip(), "content": edited_content.strip()}
+                        st.rerun()
+                    else:
+                        st.warning("Title and content cannot be empty.")
+            if st.button("Delete note", key=f"delete_note_{i}"):
+                st.session_state.notes.pop(i)
+                st.rerun()
 
-            st.subheader(tool_category)
-
-            for tool in tool_list:
-                with st.container(border=True):
-                    col1, col2 = st.columns([3, 1])
-
-                    with col1:
-                        st.write(f"🔧 **{tool}**")
-                        st.caption("Planned integration")
-
-                    with col2:
-                        st.warning("Not connected")
-
-    st.divider()
-
-    # FUTURE DEVELOPMENT
-    st.subheader("🚀 Future Development")
-
-    st.write(
-        "In future updates, you will be able to connect "
-        "external services, manage integrations and "
-        "extend Personal Assistant with additional tools."
-    )
 
 # SETTINGS
 elif page == "Settings":
-    st.title("⚙️ Settings")
+    st.markdown('<div class="hero"><h1>⚙️ Settings</h1><p>Manage your preferences and app information.</p></div>', unsafe_allow_html=True)
+    st.selectbox("Preferred appearance", ["Light", "Dark"], key="appearance")
+    st.caption("The appearance preference is stored for this session; a full theme switch is a future improvement.")
+    st.subheader("AI connection")
+    st.write("AI replies use your OpenRouter API key stored in Streamlit Secrets.")
+    st.subheader("Data storage")
+    st.warning("Chats, projects, notes and saved websites currently use session storage. They may reset when the app session restarts. Permanent storage requires a database.")
 
-    st.subheader("Appearance")
 
-    appearance = st.selectbox(
-        "Choose your preferred appearance",
-        ["Light", "Dark"],
-        index=["Light", "Dark"].index(st.session_state.appearance)
-    )
-
-    st.session_state.appearance = appearance
-
-    st.success(f"Appearance preference saved for this session: {appearance}")
-
-    st.subheader("About")
-    st.write("Personal Assistant")
-    st.write("Version 1.0")
-    st.write("Python-powered personal assistant interface.")
-
-    st.caption("More settings will be introduced in future updates.")
-    
-#Notes Sheets 
-elif page == "Notes Sheets":
-    st.title("📝 Notes Sheets")
-    st.write("Create and organise your personal notes.")
-
-    if "notes" not in st.session_state:
-        st.session_state.notes = []
-
-    st.subheader("Create a new note")
-
-    with st.form("create_note_form"):
-        new_title = st.text_input("Note title")
-        new_content = st.text_area("Write your note here")
-        add_note = st.form_submit_button("Save Note")
-
-        if add_note:
-            if new_title.strip() and new_content.strip():
-                st.session_state.notes.append({
-                    "title": new_title.strip(),
-                    "content": new_content.strip()
-                })
-                st.success("Your note has been saved!")
-            else:
-                st.warning("Please enter a title and note.")
-
-    st.divider()
-    st.subheader("Your saved notes")
-
-    if st.session_state.notes:
-        note_index = st.selectbox(
-            "Choose a note",
-            range(len(st.session_state.notes)),
-            format_func=lambda i: st.session_state.notes[i]["title"]
-        )
-
-        selected_note = st.session_state.notes[note_index]
-
-        edited_title = st.text_input(
-            "Edit title",
-            value=selected_note["title"],
-            key=f"edit_title_{note_index}"
-        )
-
-        edited_content = st.text_area(
-            "Edit note",
-            value=selected_note["content"],
-            key=f"edit_content_{note_index}"
-        )
-
-        if st.button("Update Note"):
-            if edited_title.strip() and edited_content.strip():
-                selected_note["title"] = edited_title.strip()
-                selected_note["content"] = edited_content.strip()
-                st.success("Note updated!")
-                st.rerun()
-            else:
-                st.warning("Title and content cannot be empty.")
-
-        if st.button("Delete Note"):
-            st.session_state.notes.pop(note_index)
-            st.success("Note deleted!")
-            st.rerun()
-
-    else:
-        st.info("You haven't created any notes yet.")
-# ABOUT US
+# ABOUT
 elif page == "About Us":
-    st.title("🤖 About Personal Assistant")
-
-    st.write(
-        "Welcome to Personal Assistant, "
-        "your personal digital workspace."
-    )
-
-    st.divider()
-
-    st.subheader("🌟 Who We Are")
-
-    st.write(
-        "Personal Assistant is an AI-powered project "
-        "designed to help people organise their work, "
-        "manage projects, create websites and access "
-        "useful digital tools in one place."
-    )
-
-    st.subheader("🎯 Our Mission")
-
-    st.write(
-        "Our mission is to make digital work easier "
-        "by providing a simple platform where users "
-        "can manage tasks, projects and creative ideas."
-    )
-
-    st.subheader("🚀 Our Vision")
-
-    st.write(
-        "Our vision is to develop a powerful personal "
-        "assistant that can help users work smarter, "
-        "save time and bring their ideas to life."
-    )
-
-    st.subheader("🛠️ What Personal Assistant Offers")
-
-    st.markdown("""
-    - AI Assistant
-    - Website Creator
-    - Website Manager
-    - Project Management
-    - Notes Sheets
-    - Tools and Plugins
-    - Personal Settings
-    """)
-
-    st.divider()
-
-    st.subheader("🔮 Future Development")
-
-    st.write(
-        "We plan to introduce advanced AI features, "
-        "database storage, website management tools, "
-        "and more powerful integrations in future updates."
-    )
-
-    st.success("Thank you for being part of Personal Assistant!")
+    st.markdown('<div class="hero"><h1>About Personal Assistant</h1><p>A digital workspace for ideas, content, websites and productivity.</p></div>', unsafe_allow_html=True)
+    st.subheader("Our mission")
+    st.write("To make digital work easier by bringing AI assistance, content creation, website planning, projects and notes into one accessible workspace.")
+    st.subheader("Current capabilities")
+    st.markdown("- AI chat powered by OpenRouter\n- AI writing modes and personalisation\n- Browser-based spoken AI replies\n- Multi-section HTML website draft and preview\n- Website link organisation and optional embedded preview\n- Projects and notes workspace")
+    st.caption("Some management and storage features still require authorised integrations and a permanent database.")
