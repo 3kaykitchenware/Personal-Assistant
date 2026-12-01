@@ -357,9 +357,7 @@ provider_messages = [
                     "role": "system",
                     "content": system_prompt
                 }
-            ] + active_chat["messages"]
-
-            try:
+            ] + active_chat["messages"   try:
                 reply = ask_openrouter(provider_messages)
 
                 if not reply or not reply.strip():
