@@ -352,7 +352,7 @@ PERSONALITY: {personality}
 RESPONSE STYLE: {response_style}
 ADDITIONAL USER INSTRUCTIONS: {custom_instructions}
 """
-            provider_messages = [
+provider_messages = [
                 {
                     "role": "system",
                     "content": system_prompt
