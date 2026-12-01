@@ -359,7 +359,8 @@ provider_messages = [
                 }
             ] + active_chat["messages"]
 
-            try:reply = ask_openrouter(provider_messages)
+            try:
+                reply = ask_openrouter(provider_messages)
 
                 if not reply or not reply.strip():
                     raise ValueError("The AI returned an empty response.")
