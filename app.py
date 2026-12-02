@@ -16,23 +16,128 @@ except ImportError:
 
 st.set_page_config(page_title="Personal Assistant", page_icon="🤖", layout="wide")
 
+
 st.markdown("""
 <style>
-.stApp{background:#f5f7fb}
-[data-testid="stSidebar"]{display:none}
-.block-container{max-width:1280px;padding-top:1.3rem;padding-bottom:3rem}
-.top-brand{display:flex;align-items:center;gap:12px;padding:8px 2px 16px}
-.brand-mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#2563eb,#0f766e);display:flex;align-items:center;justify-content:center;color:white;font-size:23px}
-.brand-name{font-size:22px;font-weight:800;color:#172554;line-height:1.1}
-.brand-sub{font-size:12px;color:#64748b;margin-top:4px}
-.hero{padding:28px 30px;border-radius:20px;color:white;background:linear-gradient(120deg,#172554,#2563eb,#0f766e);margin:12px 0 22px;box-shadow:0 12px 30px rgba(37,99,235,.12)}
-.hero h1{margin:0 0 8px}.hero p{margin:0;opacity:.92}
-div[data-testid="stMetric"]{background:white;padding:14px;border-radius:14px;border:1px solid #e5e7eb}
-div.stButton>button,div.stDownloadButton>button{border-radius:11px;font-weight:650;min-height:42px}
-div[role="radiogroup"]{gap:8px;background:#fff;border:1px solid #e5e7eb;border-radius:15px;padding:9px 12px;box-shadow:0 5px 18px rgba(15,23,42,.04)}
-div[role="radiogroup"] label{background:#f1f5f9;border-radius:10px;padding:8px 13px}
-div[role="radiogroup"] label:has(input:checked){background:#dbeafe;color:#1d4ed8;font-weight:700}
+/* GLOBAL THEME */
+.stApp {
+    background: var(--background-color);
+    color: var(--text-color);
+}
+
+.block-container {
+    max-width: 1280px;
+    padding-top: 1.3rem;
+    padding-bottom: 3rem;
+}
+
+/* HIDE SIDEBAR */
+[data-testid="stSidebar"] {
+    display: none;
+}
+
+/* BRAND */
+.top-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 2px 16px;
+}
+
+.brand-mark {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: linear-gradient(135deg,#2563eb,#0f766e);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 23px;
+}
+
+.brand-name {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--text-color);
+    line-height: 1.1;
+}
+
+.brand-sub {
+    font-size: 12px;
+    color: var(--text-color);
+    opacity: .75;
+    margin-top: 4px;
+}
+
+/* HERO */
+.hero {
+    padding: 28px 30px;
+    border-radius: 20px;
+    color: white;
+    background: linear-gradient(120deg,#172554,#2563eb,#0f766e);
+    margin: 12px 0 22px;
+    box-shadow: 0 12px 30px rgba(37,99,235,.12);
+}
+
+.hero h1 {
+    margin: 0 0 8px;
+    color: white;
+}
+
+.hero p {
+    margin: 0;
+    color: white;
+    opacity: .92;
+}
+
+/* DASHBOARD METRICS */
+div[data-testid="stMetric"] {
+    background: var(--secondary-background-color);
+    color: var(--text-color);
+    padding: 14px;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--text-color) 15%, transparent);
+}
+
+div[data-testid="stMetricLabel"],
+div[data-testid="stMetricValue"] {
+    color: var(--text-color);
+}
+
+/* BUTTONS */
+div.stButton > button,
+div.stDownloadButton > button {
+    border-radius: 11px;
+    font-weight: 650;
+    min-height: 42px;
+}
+
+/* NAVIGATION RADIO GROUPS */
+div[role="radiogroup"] {
+    gap: 8px;
+    background: var(--secondary-background-color);
+    border: 1px solid color-mix(in srgb, var(--text-color) 15%, transparent);
+    border-radius: 15px;
+    padding: 9px 12px;
+}
+
+div[role="radiogroup"] label {
+    background: var(--background-color);
+    color: var(--text-color);
+    border-radius: 10px;
+    padding: 8px 13px;
+}
+
+div[role="radiogroup"] label:has(input:checked) {
+    background: var(--primary-color);
+    color: white;
+    font-weight: 700;
+}
+
 </style>
+""", unsafe_allow_html=True)
+
 """, unsafe_allow_html=True)
 
 
