@@ -602,6 +602,57 @@ elif page == "Tools & Plugins":
 
 # NOTES
 elif page == "Notes Sheets":
+    
+    st.subheader("✨ Notes AI Assistant")
+    st.write(
+        "Use Cloudflare AI to develop ideas, "
+        "summarise notes and improve your writing."
+    )
+
+    notes_prompt = st.text_area(
+        "What would you like Notes AI to do?",
+        placeholder="For example: Help me organise my business ideas."
+    )
+
+    if st.button("✨ Ask Notes AI", use_container_width=True):
+        if notes_prompt.strip():
+            with st.spinner("Notes AI is thinking..."):
+                try:
+                    answer = ask_cloudflare_ai([
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are Personal Assistant Notes AI. "
+                                "Help users organise notes, develop ideas, "
+                                "summarise information and write clearly. "
+                                "Use helpful headings and practical steps."
+                            )
+                        },
+                        {
+                            "role": "user",
+                            "content": notes_prompt
+                        }
+                    ])
+
+                    st.session_state["notes_ai_answer"] = answer
+
+                except Exception as exc:
+                    st.error(str(exc))
+
+    if st.session_state.get("notes_ai_answer"):
+        st.markdown("### Notes AI Response")
+        st.markdown(st.session_state["notes_ai_answer"])
+
+        st.download_button(
+            "⬇️ Download AI response",
+            st.session_state["notes_ai_answer"],
+            file_name="notes_ai_response.txt",
+            mime="text/plain",
+            use_container_width=True
+        )
+
+    st.divider()
+
     st.markdown('<div class="hero"><h1>📝 Notes Sheets</h1><p>Keep ideas, reminders and useful information together.</p></div>', unsafe_allow_html=True)
     with st.form("create_note_form"):
         title = st.text_input("Note title")
