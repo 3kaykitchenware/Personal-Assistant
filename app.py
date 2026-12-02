@@ -138,7 +138,6 @@ div[role="radiogroup"] label:has(input:checked) {
 </style>
 """, unsafe_allow_html=True)
 
-""", unsafe_allow_html=True)
 
 
 def init_state():
