@@ -164,6 +164,35 @@ def ask_openrouter(messages):
             "OpenRouter API key not found. Add it in Streamlit App settings → Secrets "
             "as openrouter.api_key."
         ) from exc
+    
+def ask_cloudflare_ai(messages):
+    try:
+        worker_url = st.secrets["cloudflare"]["worker_url"]
+        app_secret = st.secrets["cloudflare"]["app_secret"]
+
+        response = requests.post(
+            worker_url.rstrip("/") + "/chat",
+            headers={
+                "Content-Type": "application/json",
+                "X-App-Secret": app_secret,
+            },
+            json={"messages": messages},
+            timeout=90,
+        )
+
+        response.raise_for_status()
+        result = response.json()
+
+        if not result.get("success"):
+            raise RuntimeError(result.get("error", "Cloudflare AI failed."))
+
+        return result["answer"]
+
+    except Exception as exc:
+        raise RuntimeError(
+            f"Cloudflare AI connection failed: {exc}"
+        ) from exc
+    
 
     response = requests.post(
         "https://openrouter.ai/api/v1/chat/completions",
