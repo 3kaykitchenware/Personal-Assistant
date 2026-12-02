@@ -7,18 +7,31 @@ from urllib.parse import urlparse
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+from pypdf import PdfReader
+from docx import Document
+try:
+    from streamlit_mic_recorder import speech_to_text
+except ImportError:
+    speech_to_text = None
 
 st.set_page_config(page_title="Personal Assistant", page_icon="🤖", layout="wide")
 
 st.markdown("""
 <style>
 .stApp{background:#f5f7fb}
-[data-testid="stSidebar"]{background:#111827}
-[data-testid="stSidebar"] *{color:#f9fafb}
-.hero{padding:26px 30px;border-radius:18px;color:white;background:linear-gradient(120deg,#172554,#2563eb,#0f766e);margin-bottom:20px}
+[data-testid="stSidebar"]{display:none}
+.block-container{max-width:1280px;padding-top:1.3rem;padding-bottom:3rem}
+.top-brand{display:flex;align-items:center;gap:12px;padding:8px 2px 16px}
+.brand-mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#2563eb,#0f766e);display:flex;align-items:center;justify-content:center;color:white;font-size:23px}
+.brand-name{font-size:22px;font-weight:800;color:#172554;line-height:1.1}
+.brand-sub{font-size:12px;color:#64748b;margin-top:4px}
+.hero{padding:28px 30px;border-radius:20px;color:white;background:linear-gradient(120deg,#172554,#2563eb,#0f766e);margin:12px 0 22px;box-shadow:0 12px 30px rgba(37,99,235,.12)}
 .hero h1{margin:0 0 8px}.hero p{margin:0;opacity:.92}
-div[data-testid="stMetric"]{background:white;padding:14px;border-radius:12px;border:1px solid #e5e7eb}
-div.stButton>button,div.stDownloadButton>button{border-radius:9px;font-weight:600}
+div[data-testid="stMetric"]{background:white;padding:14px;border-radius:14px;border:1px solid #e5e7eb}
+div.stButton>button,div.stDownloadButton>button{border-radius:11px;font-weight:650;min-height:42px}
+div[role="radiogroup"]{gap:8px;background:#fff;border:1px solid #e5e7eb;border-radius:15px;padding:9px 12px;box-shadow:0 5px 18px rgba(15,23,42,.04)}
+div[role="radiogroup"] label{background:#f1f5f9;border-radius:10px;padding:8px 13px}
+div[role="radiogroup"] label:has(input:checked){background:#dbeafe;color:#1d4ed8;font-weight:700}
 </style>
 """, unsafe_allow_html=True)
 
@@ -70,6 +83,19 @@ def ask_openrouter(messages):
 def build_system_prompt(personality, response_style, custom_instructions, writer_mode):
     return f"""
 You are Personal Assistant, a capable, professional, friendly and encouraging AI assistant.
+
+APPLICATION KNOWLEDGE — HOW THIS APP WORKS:
+Personal Assistant is a simple digital workspace with these sections:
+- Home: overview and shortcuts.
+- AI Assistant: ask questions, dictate by microphone, attach supported documents, and receive written or spoken answers.
+- Website Creator: create and preview a basic multi-section HTML website draft and download it.
+- Website Manager: save website addresses, open them, and try embedded previews. Saving a link does not grant permission to edit or publish that website.
+- My Projects: organise project names and descriptions.
+- Tools & Plugins: see integrations that are planned; do not claim they are connected unless the app confirms it.
+- Notes Sheets: create and manage notes.
+- Settings: view AI connection and storage information.
+- About Us: learn the purpose and current capabilities of the app.
+When a user asks how to use the app, give simple numbered steps and guide them to the correct section. Explain that chats, notes, projects and website links currently use temporary session storage and may reset. Be honest about features that are not yet available.
 
 RESPONSIBILITIES:
 - Answer questions accurately and explain uncertainty honestly.
@@ -157,15 +183,12 @@ if not st.session_state.conversations:
 if get_active_chat() is None:
     new_conversation()
 
-with st.sidebar:
-    st.markdown("## 🤖 Personal Assistant")
-    st.caption("Your digital workspace")
-    page = st.radio("Navigation", [
-        "Home", "AI Assistant", "Website Creator", "Website Manager",
-        "My Projects", "Tools & Plugins", "Notes Sheets", "Settings", "About Us"
-    ], label_visibility="collapsed")
-    st.divider()
-    st.caption("Personal Assistant · Version 1.1")
+st.markdown('''<div class="top-brand"><div class="brand-mark">✦</div><div><div class="brand-name">Personal Assistant</div><div class="brand-sub">Your intelligent workspace</div></div></div>''', unsafe_allow_html=True)
+page = st.selectbox("Where would you like to go?", [
+    "Home", "AI Assistant", "Website Creator", "Website Manager",
+    "My Projects", "Tools & Plugins", "Notes Sheets", "Settings", "About Us"
+], key="main_navigation")
+st.divider()
 
 
 # HOME
@@ -180,100 +203,115 @@ if page == "Home":
         with st.container(border=True):
             st.subheader("🤖 AI Assistant")
             st.write("Ask questions, create content and get practical guidance.")
-            st.info("Choose AI Assistant in the sidebar to begin.")
+            st.info("Choose AI Assistant from the menu above to begin.")
     with y:
         with st.container(border=True):
             st.subheader("🌐 Website Creator")
             st.write("Generate a multi-section website draft with a scrollable preview.")
-            st.info("Choose Website Creator in the sidebar to begin.")
+            st.info("Choose Website Creator from the menu above to begin.")
 
 
 # AI ASSISTANT
 elif page == "AI Assistant":
-    st.markdown('<div class="hero"><h1>🤖 AI Assistant</h1><p>Your writing, planning and problem-solving workspace.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="hero"><h1>🤖 AI Assistant</h1><p>Ask, speak, or share a document. I will help you one step at a time.</p></div>', unsafe_allow_html=True)
 
-    with st.expander("⚙️ Personalisation and voice settings"):
-        st.selectbox("AI personality", [
-            "Professional and encouraging", "Friendly and helpful",
-            "Creative and energetic", "Calm and supportive",
-            "Direct and concise", "Funny and playful"
-        ], key="ai_personality")
-        st.selectbox("Response detail", ["Short", "Balanced", "Detailed", "Step-by-step"], key="ai_response_style")
-        st.text_area("Additional instructions", key="ai_custom_instructions",
-                     placeholder="For example: explain technical steps simply.")
-        st.checkbox("Enable spoken replies", key="ai_voice_enabled")
-        st.slider("Speaking speed", 0.5, 2.0, step=0.1, key="ai_speed")
-        st.caption("Spoken replies use your browser/device's built-in speech feature. Browser support is required.")
-
-    writer_mode = st.selectbox("Writing and assistance mode", [
-        "General Assistant", "Professional Article", "Business Plan",
-        "Email or Letter", "Website Content", "Social Media Content",
-        "Proposal or Report", "Creative Ideas"
-    ])
-    history_col, chat_col = st.columns([1, 2.5], gap="large")
-
-    with history_col:
-        st.subheader("📚 Conversations")
-        if st.button("＋ New conversation", use_container_width=True):
+    active_chat = get_active_chat()
+    with st.expander("📚 Chat history and preferences", expanded=False):
+        if st.button("＋ Start a new chat", use_container_width=True):
             new_conversation()
             st.rerun()
         for item in st.session_state.conversations:
-            active = item["id"] == st.session_state.active_chat_id
-            label = ("🟢 " if active else "💬 ") + item["title"][:32]
-            if st.button(label, key=f"chat_{item['id']}", use_container_width=True):
+            if st.button(("● " if item["id"] == st.session_state.active_chat_id else "○ ") + item["title"][:40], key=f"chat_{item['id']}", use_container_width=True):
                 st.session_state.active_chat_id = item["id"]
                 st.rerun()
-        active_chat = get_active_chat()
-        with st.expander("Manage current chat"):
-            renamed = st.text_input("Conversation title", value=active_chat["title"], key=f"rename_{active_chat['id']}")
-            if st.button("Save title"):
-                if renamed.strip():
-                    active_chat["title"] = renamed.strip()
-                    st.rerun()
-            if st.button("Delete current chat"):
-                st.session_state.conversations = [c for c in st.session_state.conversations if c["id"] != active_chat["id"]]
-                if not st.session_state.conversations:
-                    new_conversation()
-                else:
-                    st.session_state.active_chat_id = st.session_state.conversations[0]["id"]
+        st.selectbox("AI personality", ["Professional and encouraging", "Friendly and helpful", "Creative and energetic", "Calm and supportive", "Direct and concise"], key="ai_personality")
+        st.selectbox("Answer style", ["Short", "Balanced", "Detailed", "Step-by-step"], key="ai_response_style")
+        st.text_area("Extra instructions (optional)", key="ai_custom_instructions", placeholder="For example: use simple English.")
+        st.checkbox("Read AI answers aloud", key="ai_voice_enabled")
+        st.slider("Speaking speed", 0.5, 2.0, step=0.1, key="ai_speed")
+
+    writer_mode = st.selectbox("What do you need help with?", [
+        "General Assistant", "Professional Article", "Business Plan", "Email or Letter",
+        "Website Content", "Social Media Content", "Proposal or Report", "Creative Ideas"
+    ])
+
+    if not active_chat["messages"]:
+        st.markdown("### Welcome! What would you like to do?")
+        st.caption("You can type a question, speak using the microphone, or attach a PDF or Word document.")
+        quick_cols = st.columns(2)
+        quick_prompts = ["Show me how to use this application", "Help me write a professional email", "Help me plan a project", "Help me create a website"]
+        for idx, quick in enumerate(quick_prompts):
+            if quick_cols[idx % 2].button(quick, key=f"quick_{idx}", use_container_width=True):
+                st.session_state["queued_chat_prompt"] = quick
                 st.rerun()
 
-    with chat_col:
-        active_chat = get_active_chat()
-        st.subheader("💬 Conversation")
-        st.caption(f"{st.session_state.ai_personality} · {writer_mode}")
-        for message in active_chat["messages"]:
-            with st.chat_message(message["role"]):
-                st.markdown(message["content"])
-                if message["role"] == "assistant" and st.session_state.ai_voice_enabled:
-                    speak_text(message["content"], st.session_state.ai_speed)
+    for message in active_chat["messages"]:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+            if message["role"] == "assistant" and st.session_state.ai_voice_enabled:
+                speak_text(message["content"], st.session_state.ai_speed)
 
-        prompt = st.chat_input("What would you like help with?")
-        if prompt:
-            active_chat["messages"].append({"role": "user", "content": prompt})
-            if active_chat["title"] == "New Conversation":
-                active_chat["title"] = prompt[:36]
-            system_prompt = build_system_prompt(
-                st.session_state.ai_personality,
-                st.session_state.ai_response_style,
-                st.session_state.ai_custom_instructions,
-                writer_mode,
+    uploaded_file = st.file_uploader("📎 Attach a document (PDF, DOCX or TXT)", type=["pdf", "docx", "txt"], help="The assistant can read the text in these document types.")
+    attached_text = ""
+    if uploaded_file is not None:
+        try:
+            if uploaded_file.name.lower().endswith(".pdf"):
+                reader = PdfReader(uploaded_file)
+                attached_text = "\n".join((page.extract_text() or "") for page in reader.pages)
+            elif uploaded_file.name.lower().endswith(".docx"):
+                doc = Document(uploaded_file)
+                attached_text = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+            else:
+                attached_text = uploaded_file.getvalue().decode("utf-8", errors="replace")
+            st.success(f"Attached: {uploaded_file.name}")
+            if not attached_text.strip():
+                st.warning("No readable text was found. Scanned PDFs may need OCR, which is not included yet.")
+        except Exception as exc:
+            st.error(f"I couldn't read that file: {exc}")
+
+    voice_prompt = None
+    if speech_to_text is not None:
+        st.caption("🎙️ Voice input: tap the microphone, speak, then stop. Check the transcript before sending.")
+        try:
+            voice_prompt = speech_to_text(
+                language="en", start_prompt="🎙️ Start speaking",
+                stop_prompt="⏹️ Stop and transcribe", just_once=True,
+                use_container_width=True, key="assistant_voice_input"
             )
-            provider_messages = [{"role": "system", "content": system_prompt}] + active_chat["messages"]
+            if voice_prompt:
+                st.info("**Your voice transcript:** " + voice_prompt)
+        except Exception as exc:
+            st.warning(f"Microphone input could not start. Check Chrome microphone permission. Details: {exc}")
+    else:
+        st.warning("Microphone input is unavailable because streamlit-mic-recorder did not load. Check requirements.txt and wait for Streamlit to finish redeploying.")
 
-            # IMPORTANT: try/except is inside the prompt block.
-            with st.spinner("Personal Assistant is preparing your answer…"):
-                try:
-                    reply = ask_openrouter(provider_messages)
-                    if not reply or not reply.strip():
-                        raise RuntimeError("The AI returned an empty response.")
-                    active_chat["messages"].append({"role": "assistant", "content": reply.strip()})
-                except requests.exceptions.HTTPError as exc:
-                    active_chat["messages"].append({"role": "assistant", "content": f"The AI service returned an error: {exc}"})
-                except Exception as exc:
-                    active_chat["messages"].append({"role": "assistant", "content": f"I couldn't generate a reply: {exc}"})
-            active_chat["updated"] = datetime.now().strftime("%d %b %Y, %H:%M")
-            st.rerun()
+    prompt = st.chat_input("Type your message here…")
+    if not prompt:
+        prompt = voice_prompt or st.session_state.pop("queued_chat_prompt", None)
+    if prompt:
+        user_content = prompt
+        if attached_text.strip():
+            user_content += f"\n\n[Attached document: {uploaded_file.name}]\n{attached_text[:25000]}"
+        active_chat["messages"].append({"role": "user", "content": user_content})
+        if active_chat["title"] == "New Conversation":
+            active_chat["title"] = prompt[:36]
+        system_prompt = build_system_prompt(
+            st.session_state.ai_personality, st.session_state.ai_response_style,
+            st.session_state.ai_custom_instructions, writer_mode,
+        )
+        provider_messages = [{"role": "system", "content": system_prompt}] + active_chat["messages"]
+        with st.spinner("Personal Assistant is preparing your answer…"):
+            try:
+                reply = ask_openrouter(provider_messages)
+                if not reply or not reply.strip():
+                    raise RuntimeError("The AI returned an empty response.")
+                active_chat["messages"].append({"role": "assistant", "content": reply.strip()})
+            except requests.exceptions.HTTPError as exc:
+                active_chat["messages"].append({"role": "assistant", "content": f"The AI service returned an error: {exc}"})
+            except Exception as exc:
+                active_chat["messages"].append({"role": "assistant", "content": f"I couldn't generate a reply: {exc}"})
+        active_chat["updated"] = datetime.now().strftime("%d %b %Y, %H:%M")
+        st.rerun()
 
 
 # WEBSITE CREATOR
