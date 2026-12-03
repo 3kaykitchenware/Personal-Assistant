@@ -5,3 +5,4 @@ pypdf
 python-docx
 streamlit-mic-recorder
 google-genai
+firebase-admin
