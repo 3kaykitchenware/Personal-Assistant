@@ -287,13 +287,19 @@ def save_user_data(force=False):
 
 
 def save_and_rerun():
+    """Save workspace changes and return to the page where Save was pressed."""
+    # Remember the selected page before Streamlit reruns the entire script.
+    # Explicitly restore it before the navigation selectbox is created again.
+    current_page = st.session_state.get("main_navigation", "Home")
     try:
-        saved_items = save_user_data()
+        with st.spinner("Saving and verifying your changes in Firebase..."):
+            saved_items = save_user_data()
         st.session_state["_firebase_save_notice"] = (
             "Your changes were saved and verified in your private Firebase account."
             if saved_items else
             "There were no new changes to save. Your workspace is up to date."
         )
+        st.session_state["_return_to_page"] = current_page
     except Exception as exc:
         st.error(f"Firebase could not save your changes: {exc}")
         st.stop()
@@ -652,6 +658,11 @@ with logout_col:
         st.session_state._firebase_last_saved = {}
         st.rerun()
 
+
+# Restore the page after a save-triggered rerun, rather than defaulting to Home.
+return_to_page = st.session_state.pop("_return_to_page", None)
+if return_to_page:
+    st.session_state["main_navigation"] = return_to_page
 
 page = st.selectbox(
     "Where would you like to go?",
