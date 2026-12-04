@@ -1,3 +1,4 @@
+import copy
 import html
 import json
 import uuid
@@ -222,7 +223,7 @@ def load_user_data():
             if preference_key in preferences:
                 st.session_state[preference_key] = preferences[preference_key]
     st.session_state._firebase_loaded = True
-    st.session_state._firebase_last_saved = current_user_payload()
+    st.session_state._firebase_last_saved = copy.deepcopy(current_user_payload())
 
 
 def current_user_payload():
@@ -257,7 +258,7 @@ def save_user_data(force=False):
         )
 
     payload = current_user_payload()
-    previous = st.session_state.get("_firebase_last_saved", {})
+    previous = copy.deepcopy(st.session_state.get("_firebase_last_saved", {}))
     saved_items = []
 
     for key, collection_name in FIREBASE_DATA_KEYS.items():
@@ -281,7 +282,7 @@ def save_user_data(force=False):
             )
         saved_items.append(collection_name)
 
-    st.session_state._firebase_last_saved = payload
+    st.session_state._firebase_last_saved = copy.deepcopy(payload)
     return saved_items
 
 
