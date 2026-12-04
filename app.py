@@ -70,6 +70,249 @@ def init_state():
 init_state()
 
 
+# -------------------- FIREBASE AUTHENTICATION + FIRESTORE --------------------
+FIREBASE_DATA_KEYS = {
+    "projects": "projects",
+    "conversations": "conversations",
+    "managed_websites": "websites",
+    "notes": "notes",
+    "preferences": "preferences",
+}
+
+
+def firebase_config():
+    try:
+        cfg = st.secrets["firebase"]
+        api_key = str(cfg["api_key"]).strip()
+        project_id = str(cfg["project_id"]).strip()
+        if not api_key or not project_id:
+            raise ValueError("Firebase api_key and project_id are required.")
+        return api_key, project_id
+    except Exception as exc:
+        raise RuntimeError(
+            "Firebase settings are missing. Check the [firebase] section in "
+            "Streamlit Secrets and make sure api_key and project_id are present."
+        ) from exc
+
+
+def firebase_auth_request(action, payload):
+    api_key, _ = firebase_config()
+    url = f"https://identitytoolkit.googleapis.com/v1/accounts:{action}?key={api_key}"
+    response = requests.post(url, json=payload, timeout=30)
+    try:
+        data = response.json()
+    except ValueError:
+        data = {}
+    if not response.ok:
+        message = data.get("error", {}).get("message", "Authentication request failed.")
+        friendly = {
+            "EMAIL_EXISTS": "That email address is already registered. Please sign in instead.",
+            "INVALID_EMAIL": "Please enter a valid email address.",
+            "WEAK_PASSWORD": "Choose a stronger password with at least 6 characters.",
+            "EMAIL_NOT_FOUND": "No account was found for that email address.",
+            "INVALID_PASSWORD": "The password is incorrect.",
+            "INVALID_LOGIN_CREDENTIALS": "The email or password is incorrect.",
+            "USER_DISABLED": "This account has been disabled.",
+            "TOO_MANY_ATTEMPTS_TRY_LATER": "Too many attempts. Please wait and try again later.",
+            "OPERATION_NOT_ALLOWED": "Email/password sign-in is not enabled in Firebase Authentication.",
+        }
+        raise RuntimeError(friendly.get(message, message.replace("_", " ").capitalize()))
+    return data
+
+
+def firebase_register(email, password):
+    data = firebase_auth_request("signUp", {
+        "email": email.strip(), "password": password, "returnSecureToken": True
+    })
+    st.session_state.firebase_user = {
+        "uid": data["localId"], "email": data.get("email", email.strip()),
+        "id_token": data["idToken"], "refresh_token": data["refreshToken"],
+    }
+    load_user_data()
+
+
+def firebase_login(email, password):
+    data = firebase_auth_request("signInWithPassword", {
+        "email": email.strip(), "password": password, "returnSecureToken": True
+    })
+    st.session_state.firebase_user = {
+        "uid": data["localId"], "email": data.get("email", email.strip()),
+        "id_token": data["idToken"], "refresh_token": data["refreshToken"],
+    }
+    load_user_data()
+
+
+def firebase_refresh_token():
+    user = st.session_state.get("firebase_user")
+    if not user or not user.get("refresh_token"):
+        raise RuntimeError("Your session has expired. Please sign in again.")
+    api_key, _ = firebase_config()
+    response = requests.post(
+        f"https://securetoken.googleapis.com/v1/token?key={api_key}",
+        data={"grant_type": "refresh_token", "refresh_token": user["refresh_token"]},
+        timeout=30,
+    )
+    data = response.json()
+    if not response.ok:
+        st.session_state.firebase_user = None
+        raise RuntimeError("Your session has expired. Please sign in again.")
+    user["id_token"] = data["id_token"]
+    user["refresh_token"] = data.get("refresh_token", user["refresh_token"])
+    st.session_state.firebase_user = user
+
+
+def firestore_document_url(collection_name):
+    _, project_id = firebase_config()
+    uid = st.session_state.firebase_user["uid"]
+    return (
+        "https://firestore.googleapis.com/v1/projects/" + project_id
+        + "/databases/(default)/documents/users/" + uid
+        + "/appData/" + collection_name
+    )
+
+
+def firestore_request(method, url, body=None, retry=True):
+    user = st.session_state.get("firebase_user")
+    if not user:
+        raise RuntimeError("Please sign in to access your saved data.")
+    response = requests.request(
+        method, url, headers={"Authorization": f"Bearer {user['id_token']}"},
+        json=body, timeout=30,
+    )
+    if response.status_code == 401 and retry:
+        firebase_refresh_token()
+        return firestore_request(method, url, body, retry=False)
+    if response.status_code == 404 and method == "GET":
+        return None
+    if not response.ok:
+        try:
+            detail = response.json().get("error", {}).get("message", response.text)
+        except Exception:
+            detail = response.text
+        raise RuntimeError(f"Firestore error: {detail}")
+    return response.json() if response.content else {}
+
+
+def firestore_decode_string(document):
+    if not document:
+        return None
+    return document.get("fields", {}).get("data_json", {}).get("stringValue")
+
+
+def firestore_load_collection(key, collection_name):
+    document = firestore_request("GET", firestore_document_url(collection_name))
+    raw = firestore_decode_string(document)
+    if raw is None:
+        return [] if key != "preferences" else {}
+    try:
+        return json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return [] if key != "preferences" else {}
+
+
+def load_user_data():
+    for key, collection_name in FIREBASE_DATA_KEYS.items():
+        st.session_state[key] = firestore_load_collection(key, collection_name)
+    preferences = st.session_state.get("preferences", {})
+    if isinstance(preferences, dict):
+        for preference_key in (
+            "appearance", "ai_personality", "ai_response_style",
+            "ai_custom_instructions", "ai_voice_enabled", "ai_speed",
+        ):
+            if preference_key in preferences:
+                st.session_state[preference_key] = preferences[preference_key]
+    st.session_state._firebase_loaded = True
+    st.session_state._firebase_last_saved = current_user_payload()
+
+
+def current_user_payload():
+    return {
+        "projects": st.session_state.get("projects", []),
+        "conversations": st.session_state.get("conversations", []),
+        "managed_websites": st.session_state.get("managed_websites", []),
+        "notes": st.session_state.get("notes", []),
+        "preferences": {
+            "appearance": st.session_state.get("appearance", "Light"),
+            "ai_personality": st.session_state.get("ai_personality", "Professional and encouraging"),
+            "ai_response_style": st.session_state.get("ai_response_style", "Balanced"),
+            "ai_custom_instructions": st.session_state.get("ai_custom_instructions", ""),
+            "ai_voice_enabled": st.session_state.get("ai_voice_enabled", True),
+            "ai_speed": st.session_state.get("ai_speed", 1.0),
+        },
+    }
+
+
+def save_user_data(force=False):
+    if not st.session_state.get("firebase_user") or not st.session_state.get("_firebase_loaded"):
+        return
+    payload = current_user_payload()
+    previous = st.session_state.get("_firebase_last_saved", {})
+    for key, collection_name in FIREBASE_DATA_KEYS.items():
+        if not force and payload.get(key) == previous.get(key):
+            continue
+        raw = json.dumps(payload[key], ensure_ascii=False, separators=(",", ":"))
+        body = {"fields": {"data_json": {"stringValue": raw}}}
+        firestore_request("PATCH", firestore_document_url(collection_name), body)
+    st.session_state._firebase_last_saved = payload
+
+
+def save_and_rerun():
+    try:
+        save_user_data()
+    except Exception as exc:
+        st.error(f"Your latest changes could not be saved: {exc}")
+        st.stop()
+    st.rerun()
+
+
+def show_auth_screen():
+    st.markdown(
+        '<div class="hero"><h1>🔐 Welcome to Personal Assistant</h1>'
+        '<p>Sign in or create an account to keep your projects, notes and conversations safe in your own space.</p></div>',
+        unsafe_allow_html=True,
+    )
+    sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
+    with sign_in_tab:
+        with st.form("firebase_sign_in_form"):
+            email = st.text_input("Email address", key="login_email", autocomplete="email")
+            password = st.text_input("Password", type="password", key="login_password", autocomplete="current-password")
+            submitted = st.form_submit_button("Sign in", use_container_width=True)
+        if submitted:
+            if not email.strip() or not password:
+                st.warning("Enter your email address and password.")
+            else:
+                try:
+                    with st.spinner("Signing you in..."):
+                        firebase_login(email, password)
+                    st.success("You are signed in.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(str(exc))
+    with register_tab:
+        with st.form("firebase_register_form"):
+            new_email = st.text_input("Email address", key="register_email", autocomplete="email")
+            new_password = st.text_input("Create password", type="password", key="register_password", autocomplete="new-password")
+            confirm_password = st.text_input("Confirm password", type="password", key="register_confirm_password", autocomplete="new-password")
+            submitted = st.form_submit_button("Create account", use_container_width=True)
+        if submitted:
+            if not new_email.strip() or not new_password:
+                st.warning("Enter an email address and password.")
+            elif len(new_password) < 6:
+                st.warning("Your password must contain at least 6 characters.")
+            elif new_password != confirm_password:
+                st.warning("The passwords do not match.")
+            else:
+                try:
+                    with st.spinner("Creating your account..."):
+                        firebase_register(new_email, new_password)
+                    st.success("Your account has been created and you are signed in.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(str(exc))
+    st.info("Google sign-in will be added and tested in the next phase. Your password is sent securely to Firebase Authentication and is not stored by this app.")
+
+
+
 # -------------------- AI PROVIDERS --------------------
 def ask_openrouter(messages):
     """Main conversational assistant."""
@@ -219,7 +462,7 @@ APPLICATION KNOWLEDGE:
 - Notes Sheets: create and manage notes. Notes AI uses Cloudflare Workers AI.
 - Settings: view AI connection and storage information.
 - About Us: learn the purpose and current capabilities.
-Chats, notes, projects and website links currently use temporary session storage and may reset.
+Chats, notes, projects and website links are saved to the signed-in user's private Firebase workspace.
 
 RESPONSIBILITIES:
 - Answer accurately and explain uncertainty honestly.
@@ -324,6 +567,23 @@ For contact details, use clearly labelled editable placeholders.
     )
 
 
+# -------------------- SIGN-IN GATE --------------------
+if not st.session_state.get("firebase_user"):
+    show_auth_screen()
+    st.stop()
+
+if not st.session_state.get("_firebase_loaded"):
+    try:
+        with st.spinner("Loading your saved workspace..."):
+            load_user_data()
+    except Exception as exc:
+        st.error(f"Could not load your saved workspace: {exc}")
+        if st.button("Sign out"):
+            st.session_state.firebase_user = None
+            st.rerun()
+        st.stop()
+
+
 # -------------------- INITIAL CHAT --------------------
 if not st.session_state.conversations:
     new_conversation()
@@ -336,6 +596,23 @@ st.markdown(
     '<div class="brand-sub">Your intelligent workspace</div></div></div>',
     unsafe_allow_html=True,
 )
+
+account_col, logout_col = st.columns([4, 1])
+with account_col:
+    signed_in_user = st.session_state.get("firebase_user", {})
+    st.caption(f"Signed in as {signed_in_user.get('email', 'your account')}")
+with logout_col:
+    if st.button("Sign out", use_container_width=True):
+        try:
+            save_user_data()
+        except Exception as exc:
+            st.error(f"Could not save before signing out: {exc}")
+            st.stop()
+        st.session_state.firebase_user = None
+        st.session_state._firebase_loaded = False
+        st.session_state._firebase_last_saved = {}
+        st.rerun()
+
 
 page = st.selectbox(
     "Where would you like to go?",
@@ -385,12 +662,12 @@ elif page == "AI Assistant":
     with st.expander("📚 Chat history and preferences", expanded=False):
         if st.button("＋ Start a new chat", use_container_width=True):
             new_conversation()
-            st.rerun()
+            save_and_rerun()
         for item in st.session_state.conversations:
             label = ("● " if item["id"] == st.session_state.active_chat_id else "○ ")
             if st.button(label + item["title"][:40], key=f"chat_{item['id']}", use_container_width=True):
                 st.session_state.active_chat_id = item["id"]
-                st.rerun()
+                save_and_rerun()
         st.selectbox(
             "AI personality",
             ["Professional and encouraging", "Friendly and helpful", "Creative and energetic",
@@ -425,7 +702,7 @@ elif page == "AI Assistant":
         for idx, quick in enumerate(quick_prompts):
             if quick_cols[idx % 2].button(quick, key=f"quick_{idx}", use_container_width=True):
                 st.session_state["queued_chat_prompt"] = quick
-                st.rerun()
+                save_and_rerun()
 
     for message in active_chat["messages"]:
         with st.chat_message(message["role"]):
@@ -496,7 +773,7 @@ elif page == "AI Assistant":
                     "content": f"I couldn't generate a reply: {exc}",
                 })
         active_chat["updated"] = datetime.now().strftime("%d %b %Y, %H:%M")
-        st.rerun()
+        save_and_rerun()
 
 
 # -------------------- WEBSITE CREATOR --------------------
@@ -587,7 +864,7 @@ elif page == "Website Manager":
                     "notes": website_notes.strip(),
                 })
                 st.success("Website saved for this session.")
-                st.rerun()
+                save_and_rerun()
             else:
                 st.warning("Enter a website name and a complete http:// or https:// address.")
 
@@ -650,12 +927,12 @@ elif page == "Website Manager":
                             "platform": edited_platform,
                             "notes": edited_notes.strip(),
                         }
-                        st.rerun()
+                        save_and_rerun()
                     else:
                         st.warning("Enter a valid name and URL.")
             if st.button("Delete website", key=f"delete_website_{i}"):
                 st.session_state.managed_websites.pop(i)
-                st.rerun()
+                save_and_rerun()
 
 
 # -------------------- CREATIVE STUDIO --------------------
@@ -737,7 +1014,7 @@ elif page == "My Projects":
                     "description": project_description.strip(),
                 })
                 st.success("Project saved for this session.")
-                st.rerun()
+                save_and_rerun()
             else:
                 st.warning("Please enter a project name.")
     for i, project in enumerate(st.session_state.projects):
@@ -753,12 +1030,12 @@ elif page == "My Projects":
                             "name": new_name.strip(),
                             "description": new_description.strip(),
                         }
-                        st.rerun()
+                        save_and_rerun()
                     else:
                         st.warning("Project name cannot be empty.")
             if st.button("Delete project", key=f"delete_project_{i}"):
                 st.session_state.projects.pop(i)
-                st.rerun()
+                save_and_rerun()
 
 
 # -------------------- TOOLS & PLUGINS --------------------
@@ -845,7 +1122,7 @@ elif page == "Notes Sheets":
                     "content": content.strip(),
                 })
                 st.success("Note saved for this session.")
-                st.rerun()
+                save_and_rerun()
             else:
                 st.warning("Enter both a title and note.")
     for i, note in enumerate(st.session_state.notes):
@@ -861,12 +1138,12 @@ elif page == "Notes Sheets":
                             "title": edited_title.strip(),
                             "content": edited_content.strip(),
                         }
-                        st.rerun()
+                        save_and_rerun()
                     else:
                         st.warning("Title and content cannot be empty.")
             if st.button("Delete note", key=f"delete_note_{i}"):
                 st.session_state.notes.pop(i)
-                st.rerun()
+                save_and_rerun()
 
 
 # -------------------- SETTINGS --------------------
@@ -885,10 +1162,8 @@ elif page == "Settings":
     st.write("- Notes Sheets AI: Cloudflare Workers AI")
     st.caption("Actual image editing/generation and video rendering require a compatible media service connection.")
     st.subheader("Data storage")
-    st.warning(
-        "Chats, projects, notes and saved websites currently use session storage. "
-        "They may reset when the app session restarts. Permanent storage requires a database."
-    )
+    st.success("Your projects, conversations, notes and saved websites are stored in your private Firebase account.")
+    st.caption("Each account uses its own Firestore user path. Google sign-in is planned for the next integration phase.")
 
 
 # -------------------- ABOUT --------------------
@@ -918,3 +1193,10 @@ elif page == "About Us":
         "Live website editing, permanent storage, image generation/editing and video rendering "
         "require additional authorised integrations."
     )
+
+
+# Save changed workspace data to the signed-in user's Firestore documents.
+try:
+    save_user_data()
+except Exception as exc:
+    st.error(f"Your workspace could not be saved to Firebase: {exc}")
