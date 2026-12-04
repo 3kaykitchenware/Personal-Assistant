@@ -243,24 +243,58 @@ def current_user_payload():
 
 
 def save_user_data(force=False):
-    if not st.session_state.get("firebase_user") or not st.session_state.get("_firebase_loaded"):
-        return
+    """
+    Save the signed-in user's workspace to Firestore and verify each write.
+    Never silently report success when Firebase is not ready.
+    """
+    user = st.session_state.get("firebase_user")
+    if not user:
+        raise RuntimeError("You are not signed in. Please sign in again.")
+    if not st.session_state.get("_firebase_loaded"):
+        raise RuntimeError(
+            "Your Firebase workspace has not finished loading. "
+            "Please refresh the app and sign in again."
+        )
+
     payload = current_user_payload()
     previous = st.session_state.get("_firebase_last_saved", {})
+    saved_items = []
+
     for key, collection_name in FIREBASE_DATA_KEYS.items():
         if not force and payload.get(key) == previous.get(key):
             continue
+
         raw = json.dumps(payload[key], ensure_ascii=False, separators=(",", ":"))
         body = {"fields": {"data_json": {"stringValue": raw}}}
-        firestore_request("PATCH", firestore_document_url(collection_name), body)
+        document_url = firestore_document_url(collection_name)
+
+        # Explicitly update the data_json field, then read it back to verify.
+        write_url = document_url + "?updateMask.fieldPaths=data_json"
+        firestore_request("PATCH", write_url, body)
+
+        saved_document = firestore_request("GET", document_url)
+        saved_raw = firestore_decode_string(saved_document)
+        if saved_raw != raw:
+            raise RuntimeError(
+                f"Firebase accepted the write for '{collection_name}', "
+                "but the verification read did not match. Please try again."
+            )
+        saved_items.append(collection_name)
+
     st.session_state._firebase_last_saved = payload
+    return saved_items
 
 
 def save_and_rerun():
     try:
-        save_user_data()
+        saved_items = save_user_data()
+        st.session_state["_firebase_save_notice"] = (
+            "Your changes were saved and verified in your private Firebase account."
+            if saved_items else
+            "There were no new changes to save. Your workspace is up to date."
+        )
     except Exception as exc:
-        st.error(f"Your latest changes could not be saved: {exc}")
+        st.error(f"Firebase could not save your changes: {exc}")
         st.stop()
     st.rerun()
 
@@ -583,6 +617,10 @@ if not st.session_state.get("_firebase_loaded"):
             st.rerun()
         st.stop()
 
+save_notice = st.session_state.pop("_firebase_save_notice", None)
+if save_notice:
+    st.success(save_notice)
+
 
 # -------------------- INITIAL CHAT --------------------
 if not st.session_state.conversations:
@@ -863,7 +901,7 @@ elif page == "Website Manager":
                     "platform": platform,
                     "notes": website_notes.strip(),
                 })
-                st.success("Website saved for this session.")
+                st.info("Saving website to your Firebase account...")
                 save_and_rerun()
             else:
                 st.warning("Enter a website name and a complete http:// or https:// address.")
@@ -1013,7 +1051,7 @@ elif page == "My Projects":
                     "name": project_name.strip(),
                     "description": project_description.strip(),
                 })
-                st.success("Project saved for this session.")
+                st.info("Saving project to your Firebase account...")
                 save_and_rerun()
             else:
                 st.warning("Please enter a project name.")
@@ -1121,7 +1159,7 @@ elif page == "Notes Sheets":
                     "title": title.strip(),
                     "content": content.strip(),
                 })
-                st.success("Note saved for this session.")
+                st.info("Saving note to your Firebase account...")
                 save_and_rerun()
             else:
                 st.warning("Enter both a title and note.")
@@ -1162,7 +1200,7 @@ elif page == "Settings":
     st.write("- Notes Sheets AI: Cloudflare Workers AI")
     st.caption("Actual image editing/generation and video rendering require a compatible media service connection.")
     st.subheader("Data storage")
-    st.success("Your projects, conversations, notes and saved websites are stored in your private Firebase account.")
+    st.info("Your app is connected to Firebase. Each save is checked against Firestore before the app confirms it.")
     st.caption("Each account uses its own Firestore user path. Google sign-in is planned for the next integration phase.")
 
 
@@ -1190,7 +1228,7 @@ elif page == "About Us":
         "- Website link organisation, projects and notes"
     )
     st.caption(
-        "Live website editing, permanent storage, image generation/editing and video rendering "
+        "Live website editing, image generation/editing and video rendering "
         "require additional authorised integrations."
     )
 
