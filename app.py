@@ -3,7 +3,7 @@ import html
 import json
 import uuid
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import requests
 import streamlit as st
@@ -139,6 +139,51 @@ def firebase_login(email, password):
     st.session_state.firebase_user = {
         "uid": data["localId"], "email": data.get("email", email.strip()),
         "id_token": data["idToken"], "refresh_token": data["refreshToken"],
+    }
+    load_user_data()
+
+
+def firebase_google_login():
+    """Exchange Streamlit's Google OIDC token for a Firebase Auth session."""
+    try:
+        token_bundle = st.user.tokens
+    except Exception as exc:
+        raise RuntimeError(
+            "Google sign-in tokens are unavailable. Check the [auth] expose_tokens setting."
+        ) from exc
+
+    if not isinstance(token_bundle, dict):
+        try:
+            token_bundle = dict(token_bundle)
+        except Exception:
+            token_bundle = {}
+
+    google_id_token = token_bundle.get("id") or token_bundle.get("id_token")
+    google_access_token = token_bundle.get("access") or token_bundle.get("access_token")
+    if not google_id_token and not google_access_token:
+        raise RuntimeError(
+            "Google did not provide an ID or access token. Check expose_tokens = [\"id\", \"access\"] in Streamlit Secrets."
+        )
+
+    post_body = {}
+    if google_id_token:
+        post_body["id_token"] = google_id_token
+    if google_access_token:
+        post_body["access_token"] = google_access_token
+    post_body["providerId"] = "google.com"
+
+    data = firebase_auth_request("signInWithIdp", {
+        "postBody": urlencode(post_body),
+        "requestUri": "https://personal-assistant.streamlit.app",
+        "returnIdpCredential": True,
+        "returnSecureToken": True,
+    })
+    st.session_state.firebase_user = {
+        "uid": data["localId"],
+        "email": data.get("email") or getattr(st.user, "email", "Google user"),
+        "id_token": data["idToken"],
+        "refresh_token": data["refreshToken"],
+        "provider": "google",
     }
     load_user_data()
 
@@ -287,13 +332,19 @@ def save_user_data(force=False):
 
 
 def save_and_rerun():
+    """Save workspace changes and return to the page where Save was pressed."""
+    # Remember the selected page before Streamlit reruns the entire script.
+    # Explicitly restore it before the navigation selectbox is created again.
+    current_page = st.session_state.get("main_navigation", "Home")
     try:
-        saved_items = save_user_data()
+        with st.spinner("Saving and verifying your changes in Firebase..."):
+            saved_items = save_user_data()
         st.session_state["_firebase_save_notice"] = (
             "Your changes were saved and verified in your private Firebase account."
             if saved_items else
             "There were no new changes to save. Your workspace is up to date."
         )
+        st.session_state["_return_to_page"] = current_page
     except Exception as exc:
         st.error(f"Firebase could not save your changes: {exc}")
         st.stop()
@@ -306,6 +357,15 @@ def show_auth_screen():
         '<p>Sign in or create an account to keep your projects, notes and conversations safe in your own space.</p></div>',
         unsafe_allow_html=True,
     )
+    if st.button("Continue with Google", use_container_width=True, key="google_sign_in"):
+        try:
+            st.login("google")
+        except Exception as exc:
+            st.error(
+                "Google sign-in could not start. Check the [auth] and [auth.google] "
+                f"settings in Streamlit Secrets. Details: {exc}"
+            )
+    st.caption("Google sign-in uses your Google account and then connects it to Firebase so your workspace stays in your Firebase account.")
     sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
     with sign_in_tab:
         with st.form("firebase_sign_in_form"):
@@ -344,7 +404,7 @@ def show_auth_screen():
                     st.rerun()
                 except Exception as exc:
                     st.error(str(exc))
-    st.info("Google sign-in will be added and tested in the next phase. Your password is sent securely to Firebase Authentication and is not stored by this app.")
+    st.caption("Email/password sign-in is handled by Firebase Authentication. Your password is not stored by this app.")
 
 
 
@@ -604,6 +664,14 @@ For contact details, use clearly labelled editable placeholders.
 
 # -------------------- SIGN-IN GATE --------------------
 if not st.session_state.get("firebase_user"):
+    # After Google redirects back, exchange its OIDC token for a Firebase session.
+    try:
+        if getattr(st.user, "is_logged_in", False):
+            with st.spinner("Connecting your Google account to Firebase..."):
+                firebase_google_login()
+            st.rerun()
+    except Exception as exc:
+        st.error(f"Google sign-in could not be completed: {exc}")
     show_auth_screen()
     st.stop()
 
@@ -647,18 +715,29 @@ with logout_col:
         except Exception as exc:
             st.error(f"Could not save before signing out: {exc}")
             st.stop()
+        signed_out_provider = st.session_state.get("firebase_user", {}).get("provider")
         st.session_state.firebase_user = None
         st.session_state._firebase_loaded = False
         st.session_state._firebase_last_saved = {}
+        if signed_out_provider == "google":
+            try:
+                st.logout()
+            except Exception:
+                pass
         st.rerun()
 
+
+# Restore the page after a save-triggered rerun, rather than defaulting to Home.
+return_to_page = st.session_state.pop("_return_to_page", None)
+if return_to_page:
+    st.session_state["main_navigation"] = return_to_page
 
 page = st.selectbox(
     "Where would you like to go?",
     [
         "Home", "AI Assistant", "Website Creator", "Website Manager",
         "Creative Studio", "My Projects", "Tools & Plugins",
-        "Notes Sheets", "Settings", "About Us",
+        "Notes Sheets", "Payment", "Settings", "About Us",
     ],
     key="main_navigation",
 )
@@ -1185,6 +1264,30 @@ elif page == "Notes Sheets":
                 save_and_rerun()
 
 
+# -------------------- PAYMENT PREVIEW --------------------
+elif page == "Payment":
+    st.markdown(
+        '<div class="hero"><h1>💳 Plans and Payment</h1>'
+        '<p>See the planned Personal Assistant subscription. Payments are not open yet.</p></div>',
+        unsafe_allow_html=True,
+    )
+    st.subheader("Free plan")
+    st.write("The planned free allowance is 5 AI requests per user each day, resetting at 00:00 UTC.")
+    st.caption("The secure daily-usage enforcement is not activated in this build yet, so this screen does not claim to enforce that limit.")
+    st.divider()
+    st.subheader("Personal Assistant Premium")
+    st.metric("Planned subscription", "$1 / 7 days")
+    st.write("Premium access is intended to unlock Website Creator and Private Notes, along with the paid features described in the app.")
+    st.warning(
+        "Payment is currently unavailable. You can view the plan, but you cannot make a payment or activate a paid subscription yet."
+    )
+    st.button("Payment unavailable — coming soon", disabled=True, use_container_width=True)
+    st.info(
+        "No card, Mobile Money or bank details are collected here. Premium access will only be enabled after "
+        "a payment provider is connected and a successful payment is securely verified."
+    )
+
+
 # -------------------- SETTINGS --------------------
 elif page == "Settings":
     st.markdown(
@@ -1202,7 +1305,7 @@ elif page == "Settings":
     st.caption("Actual image editing/generation and video rendering require a compatible media service connection.")
     st.subheader("Data storage")
     st.info("Your app is connected to Firebase. Each save is checked against Firestore before the app confirms it.")
-    st.caption("Each account uses its own Firestore user path. Google sign-in is planned for the next integration phase.")
+    st.caption("Each account uses its own Firestore user path. Email/password and Google sign-in both connect to Firebase Authentication.")
 
 
 # -------------------- ABOUT --------------------
@@ -1226,7 +1329,8 @@ elif page == "About Us":
         "- Voice input using the microphone and spoken AI replies\n"
         "- PDF, DOCX and TXT text extraction\n"
         "- Website preview and HTML download\n"
-        "- Website link organisation, projects and notes"
+        "- Website link organisation, projects and notes\n"
+        "- Payment plan preview (checkout is disabled until a provider is connected)"
     )
     st.caption(
         "Live website editing, image generation/editing and video rendering "
