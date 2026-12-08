@@ -6,3 +6,4 @@ python-docx
 streamlit-mic-recorder
 google-genai
 firebase-admin
+Authlib>=1.3.2
