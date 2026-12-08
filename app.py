@@ -53,6 +53,7 @@ def init_state():
         "active_chat_id": None,
         "managed_websites": [],
         "notes": [],
+        "private_notes": [],
         "generated_website": None,
         "ai_personality": "Professional and encouraging",
         "ai_response_style": "Balanced",
@@ -77,6 +78,7 @@ FIREBASE_DATA_KEYS = {
     "conversations": "conversations",
     "managed_websites": "websites",
     "notes": "notes",
+    "private_notes": "private_notes",
     "preferences": "preferences",
 }
 
