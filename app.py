@@ -739,7 +739,7 @@ page = st.selectbox(
     [
         "Home", "AI Assistant", "Website Creator", "Website Manager",
         "Creative Studio", "My Projects", "Tools & Plugins",
-        "Notes Sheets", "Payment", "Settings", "About Us",
+        "Notes Sheets","Payment","private notes", "Settings", "About Us",
     ],
     key="main_navigation",
 )
@@ -1288,6 +1288,92 @@ elif page == "Payment":
         "No card, Mobile Money or bank details are collected here. Premium access will only be enabled after "
         "a payment provider is connected and a successful payment is securely verified."
     )
+
+# -------------------- PRIVATE NOTES --------------------
+elif page == "Private Notes":
+    st.markdown(
+        '<div class="hero"><h1>🔒 Private Notes</h1>'
+        '<p>Your personal space for confidential notes and ideas.</p></div>',
+        unsafe_allow_html=True,
+    )
+
+    # Payment is not connected yet.
+    # Access remains locked until a successful payment
+    # can be securely verified by the application.
+    premium_access = False
+
+    if not premium_access:
+        st.warning(
+            "Private Notes is a Premium feature. "
+            "The planned subscription is $1 for 7 days."
+        )
+        st.info(
+            "Payments are not enabled yet. Your private notes "
+            "will become available after secure payment verification."
+        )
+        st.button(
+            "Private Notes locked — coming soon",
+            disabled=True,
+            use_container_width=True,
+        )
+
+    else:
+        st.subheader("Create a private note")
+
+        with st.form("create_private_note_form"):
+            private_title = st.text_input("Note title")
+            private_content = st.text_area(
+                "Write your private note here",
+                height=200,
+            )
+            save_private = st.form_submit_button("Save private note")
+
+            if save_private:
+                if private_title.strip() and private_content.strip():
+                    st.session_state.private_notes.append({
+                        "id": str(uuid.uuid4()),
+                        "title": private_title.strip(),
+                        "content": private_content.strip(),
+                        "created": datetime.utcnow().isoformat(),
+                    })
+                    save_and_rerun()
+                else:
+                    st.warning("Enter both a title and note.")
+
+        st.divider()
+        st.subheader("Your private notes")
+
+        for i, note in enumerate(st.session_state.private_notes):
+            with st.expander(note["title"]):
+                st.write(note["content"])
+
+                with st.form(f"edit_private_note_{i}"):
+                    edited_title = st.text_input(
+                        "Edit title",
+                        value=note["title"],
+                    )
+                    edited_content = st.text_area(
+                        "Edit note",
+                        value=note["content"],
+                    )
+                    update_private = st.form_submit_button(
+                        "Update private note"
+                    )
+
+                    if update_private:
+                        if edited_title.strip() and edited_content.strip():
+                            st.session_state.private_notes[i]["title"] = edited_title.strip()
+                            st.session_state.private_notes[i]["content"] = edited_content.strip()
+                            save_and_rerun()
+                        else:
+                            st.warning("Title and note cannot be empty.")
+
+                if st.button(
+                    "Delete private note",
+                    key=f"delete_private_note_{i}",
+                ):
+                    st.session_state.private_notes.pop(i)
+                    save_and_rerun()
 
 
 # -------------------- SETTINGS --------------------
