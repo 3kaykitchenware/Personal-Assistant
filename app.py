@@ -279,6 +279,7 @@ def current_user_payload():
         "conversations": st.session_state.get("conversations", []),
         "managed_websites": st.session_state.get("managed_websites", []),
         "notes": st.session_state.get("notes", []),
+        "private_notes": st.session_state.get("private_notes", []),
         "preferences": {
             "appearance": st.session_state.get("appearance", "Light"),
             "ai_personality": st.session_state.get("ai_personality", "Professional and encouraging"),
