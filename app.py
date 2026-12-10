@@ -176,7 +176,7 @@ def firebase_google_login():
 
     data = firebase_auth_request("signInWithIdp", {
         "postBody": urlencode(post_body),
-        "requestUri": "https://personal-assistant.streamlit.app",
+        "requestUri": "https://personal-assistant-aroma.streamlit.app",
         "returnIdpCredential": True,
         "returnSecureToken": True,
     })
