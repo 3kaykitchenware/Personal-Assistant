@@ -516,14 +516,17 @@ def ask_cloudflare_ai(messages):
         raise RuntimeError(f"Cloudflare connection failed: {exc}") from exc
 
 
+
 def route_ai_task(task, messages, image_bytes=None, image_mime_type=None):
     """
-    Central AI router.
+    Central AI router with daily quota enforcement.
+
     Main chat -> OpenRouter.
-    Website/creative specialist tasks -> Gemini.
+    Website and creative tasks -> Gemini.
     Notes Sheets -> Cloudflare.
     """
     task = task.lower().strip()
+
     routing = {
         "chat": "openrouter",
         "general": "openrouter",
@@ -534,14 +537,55 @@ def route_ai_task(task, messages, image_bytes=None, image_mime_type=None):
         "video_assistance": "gemini",
         "notes": "cloudflare",
     }
+
     engine = routing.get(task)
-    if engine == "openrouter":
-        return ask_openrouter(messages)
-    if engine == "gemini":
-        return ask_gemini(messages, image_bytes, image_mime_type)
-    if engine == "cloudflare":
-        return ask_cloudflare_ai(messages)
-    raise ValueError(f"Unknown AI task: {task}")
+
+    if engine is None:
+        raise ValueError(f"Unknown AI task: {task}")
+
+    # Reserve a request before contacting an AI provider.
+    request_id, user_id = reserve_ai_request()
+
+    try:
+        if engine == "openrouter":
+            answer = ask_openrouter(messages)
+
+        elif engine == "gemini":
+            answer = ask_gemini(
+                messages,
+                image_bytes,
+                image_mime_type,
+            )
+
+        elif engine == "cloudflare":
+            answer = ask_cloudflare_ai(messages)
+
+        else:
+            raise ValueError("Unknown AI provider.")
+
+    except Exception:
+        # Refund the reserved request if the AI provider fails.
+        try:
+            finish_ai_request(user_id, request_id, False)
+        except Exception:
+            pass
+
+        raise
+
+    # The AI returned an answer, so complete the reservation.
+    try:
+        finish_ai_request(user_id, request_id, True)
+    except Exception:
+        # Do not refund a request after an AI answer was delivered.
+        # The reservation remains counted, which avoids accidental extra usage.
+        st.warning(
+            "Your AI answer was generated, but the quota service "
+            "could not confirm the completion. This request may still "
+            "count toward today's allowance."
+        )
+
+    return answer
+
 
 # -------------------- DAILY AI QUOTA --------------------
 FREE_DAILY_LIMIT = 5
