@@ -740,7 +740,7 @@ page = st.selectbox(
     [
         "Home", "AI Assistant", "Website Creator", "Website Manager",
         "Creative Studio", "My Projects", "Tools & Plugins",
-        "Notes Sheets","Payment", "private notes", "Settings", "About Us",
+        "Notes Sheets","Payment", "Private notes", "Settings", "About Us",
     ],
     key="main_navigation",
 )
