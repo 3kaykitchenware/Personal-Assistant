@@ -150,11 +150,20 @@ def firebase_google_login():
     """Exchange a fresh Google OIDC ID token for a Firebase session."""
     try:
         token_bundle = st.user.tokens
-    except Exception as exc:
-        raise RuntimeError(
-            "Google sign-in tokens are unavailable. "
-            "Check expose_tokens in Streamlit Secrets."
-        ) from exc
+    
+except Exception as exc:
+    st.error(f"Google sign-in could not be completed: {exc}")
+
+    if getattr(st.user, "is_logged_in", False):
+        if st.button(
+            "🔄 Reset Google Sign-in",
+            use_container_width=True,
+            key="reset_google_signin",
+        ):
+            st.logout()
+
+show_auth_screen()
+
 
     try:
         token_bundle = dict(token_bundle)
