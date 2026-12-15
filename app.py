@@ -145,34 +145,55 @@ def firebase_login(email, password):
     load_user_data()
 
 
+
 def firebase_google_login():
-    """Exchange Streamlit's Google OIDC token for a Firebase Auth session."""
+    """Exchange a fresh Google OIDC ID token for a Firebase session."""
     try:
         token_bundle = st.user.tokens
     except Exception as exc:
         raise RuntimeError(
-            "Google sign-in tokens are unavailable. Check the [auth] expose_tokens setting."
+            "Google sign-in tokens are unavailable. "
+            "Check expose_tokens in Streamlit Secrets."
         ) from exc
 
-    if not isinstance(token_bundle, dict):
-        try:
-            token_bundle = dict(token_bundle)
-        except Exception:
-            token_bundle = {}
+    try:
+        token_bundle = dict(token_bundle)
+    except Exception:
+        token_bundle = {}
 
-    google_id_token = token_bundle.get("id") or token_bundle.get("id_token")
-    google_access_token = token_bundle.get("access") or token_bundle.get("access_token")
-    if not google_id_token and not google_access_token:
+    google_id_token = token_bundle.get("id")
+
+    if not google_id_token:
         raise RuntimeError(
-            "Google did not provide an ID or access token. Check expose_tokens = [\"id\", \"access\"] in Streamlit Secrets."
+            "Google did not provide an ID token. "
+            "Check expose_tokens = [\"id\", \"access\"] in Streamlit Secrets."
         )
 
-    post_body = {}
-    if google_id_token:
-        post_body["id_token"] = google_id_token
-    if google_access_token:
-        post_body["access_token"] = google_access_token
-    post_body["providerId"] = "google.com"
+    # Check the Google identity token's expiry.
+    try:
+        claims = st.user.to_dict()
+        issued_at = int(claims.get("iat", 0))
+        expires_at = int(claims.get("exp", 0))
+        now = int(datetime.now().timestamp())
+
+        if not issued_at or not expires_at:
+            raise RuntimeError("Google token expiry information is unavailable.")
+
+        if issued_at > now + 60 or now >= expires_at:
+            raise RuntimeError(
+                "Your Google sign-in token has expired. "
+                "Please reset Google sign-in and try again."
+            )
+
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "Could not validate the Google sign-in token."
+        ) from exc
+
+    post_body = {
+        "id_token": google_id_token,
+        "providerId": "google.com",
+    }
 
     data = firebase_auth_request("signInWithIdp", {
         "postBody": urlencode(post_body),
@@ -180,6 +201,7 @@ def firebase_google_login():
         "returnIdpCredential": True,
         "returnSecureToken": True,
     })
+
     st.session_state.firebase_user = {
         "uid": data["localId"],
         "email": data.get("email") or getattr(st.user, "email", "Google user"),
@@ -187,7 +209,9 @@ def firebase_google_login():
         "refresh_token": data["refreshToken"],
         "provider": "google",
     }
+
     load_user_data()
+
 
 
 def firebase_refresh_token():
