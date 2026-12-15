@@ -146,21 +146,69 @@ def firebase_login(email, password):
 
 
 
-def firebase_google_login():
-    """Exchange a fresh Google OIDC ID token for a Firebase session."""
-    try:
-        token_bundle = st.user.tokens
-    
-except Exception as exc:
-    st.error(f"Google sign-in could not be completed: {exc}")
 
-    if getattr(st.user, "is_logged_in", False):
-        if st.button(
-            "🔄 Reset Google Sign-in",
-            use_container_width=True,
-            key="reset_google_signin",
-        ):
-            st.logout()
+def firebase_google_login():
+    """Exchange a Google OIDC ID token for a Firebase session."""
+
+    try:
+        # Get Google authentication tokens
+        token_bundle = st.user.tokens
+
+        try:
+            token_bundle = dict(token_bundle)
+        except Exception:
+            token_bundle = {}
+
+        # Get Google ID token
+        google_id_token = token_bundle.get("id")
+
+        if not google_id_token:
+            raise RuntimeError(
+                "Google did not provide an ID token. "
+                'Check expose_tokens = ["id", "access"] '
+                "in Streamlit Secrets."
+            )
+
+        # Exchange Google token with Firebase
+        data = firebase_auth_request(
+            "signInWithIdp",
+            {
+                "postBody": (
+                    f"id_token={google_id_token}"
+                    "&providerId=google.com"
+                ),
+                "requestUri": (
+                    "https://personal-assistant-aroma.streamlit.app"
+                ),
+                "returnSecureToken": True,
+                "returnIdpCredential": True,
+            },
+        )
+
+        # Save Firebase user session
+        st.session_state.firebase_user = {
+            "uid": data["localId"],
+            "email": data.get("email", ""),
+            "id_token": data["idToken"],
+            "refresh_token": data["refreshToken"],
+        }
+
+        # Load user's saved data
+        load_user_data()
+
+    except Exception as exc:
+        st.error(
+            f"Google sign-in could not be completed: {exc}"
+        )
+
+        if getattr(st.user, "is_logged_in", False):
+            if st.button(
+                "🔄 Reset Google Sign-in",
+                use_container_width=True,
+                key="reset_google_signin",
+            ):
+                st.logout()
+
 
 show_auth_screen()
 
