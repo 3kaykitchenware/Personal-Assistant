@@ -165,6 +165,12 @@ navigation_pages = [
     "Creative Studio", "My Projects", "Tools & Plugins",
     "Notes Sheets", "Payment", "Private Notes", "Settings", "About Us",
 ]
+
+# Navigation changes from buttons must happen in callbacks, before the
+# keyed radio widget is instantiated on the next Streamlit run.
+def set_main_navigation(destination):
+    st.session_state["main_navigation"] = destination
+
 page = st.radio(
     "Open a section",
     navigation_pages,
@@ -191,16 +197,24 @@ if page == "Home":
         with st.container(border=True):
             st.subheader("🤖 AI Assistant")
             st.write("Ask questions, dictate by voice, create content and get practical guidance.")
-            if st.button("Open AI Assistant", key="home_open_ai", use_container_width=True):
-                st.session_state.main_navigation = "AI Assistant"
-                st.rerun()
+            st.button(
+                "Open AI Assistant",
+                key="home_open_ai",
+                use_container_width=True,
+                on_click=set_main_navigation,
+                args=("AI Assistant",),
+            )
     with y:
         with st.container(border=True):
             st.subheader("🌐 Website Creator")
             st.write("Plan your website, review the design proposal, then generate and preview it.")
-            if st.button("Open Website Creator", key="home_open_website", use_container_width=True):
-                st.session_state.main_navigation = "Website Creator"
-                st.rerun()
+            st.button(
+                "Open Website Creator",
+                key="home_open_website",
+                use_container_width=True,
+                on_click=set_main_navigation,
+                args=("Website Creator",),
+            )
 
 
 # -------------------- MAIN AI ASSISTANT --------------------
