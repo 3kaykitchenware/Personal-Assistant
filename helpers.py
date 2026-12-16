@@ -19,6 +19,9 @@ def init_state():
         "notes": [],
         "private_notes": [],
         "generated_website": None,
+        "website_brief": None,
+        "website_plan": None,
+        "website_revision_request": "",
         "ai_personality": "Professional and encouraging",
         "ai_response_style": "Balanced",
         "ai_custom_instructions": "",
@@ -132,6 +135,29 @@ def extract_document_text(uploaded_file):
     return uploaded_file.getvalue().decode("utf-8", errors="replace")
 
 
+
+def generate_website_plan(website, previous_plan=None, revision_request=None):
+    """Create a reviewable website proposal before generating its HTML."""
+    prompt = f"""
+Act as an experienced website planner and UX designer. Prepare a clear, practical website proposal.
+Website name: {website['name']}
+Category: {website['type']}
+User's description: {website['description']}
+Preferred design style: {website['style']}
+Preferred main colour: {website['color']}
+
+Include: the website's purpose and intended visitors; recommended pages; the sections on each page;
+important features and user actions; visual direction, layout and colour use; mobile experience;
+and any information the user still needs to provide. Clearly label placeholders for missing business
+information. Never invent real addresses, phone numbers, testimonials, prices or business claims.
+Use readable headings and concise bullet points. This is a proposal for the user to review, not HTML.
+"""
+    if previous_plan:
+        prompt += f"\nPrevious proposal:\n{previous_plan}\n"
+    if revision_request:
+        prompt += f"\nUser's requested revisions:\n{revision_request}\nUpdate the proposal to reflect these changes."
+    return route_ai_task("website", [{"role": "user", "content": prompt}])
+
 def generate_website_html(website):
     """Ask Gemini to create a complete standalone HTML document."""
     prompt = f"""
@@ -144,9 +170,11 @@ Category: {website['type']}
 Description: {website['description']}
 Design style: {website['style']}
 Main colour: {website['color']}
-Include navigation, hero, about, services/features, contact section and footer.
-Do not invent real contact details, customer reviews, addresses or claims.
-For contact details, use clearly labelled editable placeholders.
+Follow this user-approved website plan closely:
+{website.get('approved_plan', 'Create a suitable structure based on the description.')}
+Include polished navigation and all pages/sections described in the plan, within a single standalone HTML file.
+Do not invent real contact details, customer reviews, addresses, prices or claims.
+For missing details, use clearly labelled editable placeholders.
 """
     return route_ai_task(
         "website",

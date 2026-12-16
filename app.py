@@ -21,6 +21,7 @@ from helpers import (
     speak_text,
     extract_document_text,
     generate_website_html,
+    generate_website_plan,
 )
 
 try:
@@ -48,7 +49,7 @@ st.markdown("""
 div[data-testid="stMetric"] { background:var(--secondary-background-color); color:var(--text-color); padding:14px; border-radius:14px; border:1px solid color-mix(in srgb,var(--text-color) 15%,transparent); }
 div[data-testid="stMetricLabel"],div[data-testid="stMetricValue"] { color:var(--text-color); }
 div.stButton>button,div.stDownloadButton>button { border-radius:11px; font-weight:650; min-height:42px; }
-div[role="radiogroup"] { gap:8px; background:var(--secondary-background-color); border:1px solid color-mix(in srgb,var(--text-color) 15%,transparent); border-radius:15px; padding:9px 12px; }
+div[role="radiogroup"] { gap:8px; flex-wrap:wrap; background:var(--secondary-background-color); border:1px solid color-mix(in srgb,var(--text-color) 15%,transparent); border-radius:15px; padding:9px 12px; }
 div[role="radiogroup"] label { background:var(--background-color); color:var(--text-color); border-radius:10px; padding:8px 13px; }
 div[role="radiogroup"] label:has(input:checked) { background:var(--primary-color); color:white; font-weight:700; }
 </style>
@@ -159,14 +160,17 @@ return_to_page = st.session_state.pop("_return_to_page", None)
 if return_to_page:
     st.session_state["main_navigation"] = return_to_page
 
-page = st.selectbox(
-    "Where would you like to go?",
-    [
-        "Home", "AI Assistant", "Website Creator", "Website Manager",
-        "Creative Studio", "My Projects", "Tools & Plugins",
-        "Notes Sheets","Payment", "Private Notes", "Settings", "About Us",
-    ],
+navigation_pages = [
+    "Home", "AI Assistant", "Website Creator", "Website Manager",
+    "Creative Studio", "My Projects", "Tools & Plugins",
+    "Notes Sheets", "Payment", "Private Notes", "Settings", "About Us",
+]
+page = st.radio(
+    "Open a section",
+    navigation_pages,
     key="main_navigation",
+    horizontal=True,
+    label_visibility="collapsed",
 )
 st.divider()
 
@@ -187,12 +191,16 @@ if page == "Home":
         with st.container(border=True):
             st.subheader("🤖 AI Assistant")
             st.write("Ask questions, dictate by voice, create content and get practical guidance.")
-            st.info("Choose AI Assistant from the menu above to begin.")
+            if st.button("Open AI Assistant", key="home_open_ai", use_container_width=True):
+                st.session_state.main_navigation = "AI Assistant"
+                st.rerun()
     with y:
         with st.container(border=True):
             st.subheader("🌐 Website Creator")
-            st.write("Use Gemini to generate a custom website draft and preview.")
-            st.info("Choose Website Creator from the menu above to begin.")
+            st.write("Plan your website, review the design proposal, then generate and preview it.")
+            if st.button("Open Website Creator", key="home_open_website", use_container_width=True):
+                st.session_state.main_navigation = "Website Creator"
+                st.rerun()
 
 
 # -------------------- MAIN AI ASSISTANT --------------------
@@ -325,9 +333,11 @@ elif page == "AI Assistant":
 elif page == "Website Creator":
     st.markdown(
         '<div class="hero"><h1>🌐 Website Creator</h1>'
-        '<p>Gemini creates a custom responsive website draft for your idea.</p></div>',
+        '<p>Plan it together, review the proposal, then build and preview your website.</p></div>',
         unsafe_allow_html=True,
     )
+    st.caption("Step 1: Describe your idea. Step 2: Review the plan. Step 3: Approve it to generate your website.")
+
     with st.form("website_builder"):
         name = st.text_input("Website name", placeholder="My Business")
         kind = st.selectbox(
@@ -335,46 +345,86 @@ elif page == "Website Creator":
             ["Business Website", "Online Store", "Portfolio", "Blog",
              "Personal Website", "Educational Website"],
         )
-        description = st.text_area("Describe the website", placeholder="What does the business or website offer?")
+        description = st.text_area(
+            "Describe the website you want",
+            placeholder="Explain what the website is for, who will use it, what it should show, and any important features.",
+            height=130,
+        )
         style = st.selectbox("Design style", ["Modern", "Professional", "Minimal", "Creative"])
         color = st.selectbox("Theme colour", ["Blue", "Teal", "Purple", "Dark"])
-        generate = st.form_submit_button("✨ Generate website with Gemini", use_container_width=True)
+        plan_submit = st.form_submit_button("1. Create my website plan", use_container_width=True)
 
-    if generate:
+    if plan_submit:
         if name.strip() and description.strip():
             website = {
-                "name": name.strip(),
-                "type": kind,
-                "description": description.strip(),
-                "style": style,
-                "color": color,
+                "name": name.strip(), "type": kind,
+                "description": description.strip(), "style": style, "color": color,
             }
-            st.session_state.generated_website = website
-            with st.spinner("Gemini is designing and writing your website..."):
+            st.session_state.website_brief = website
+            st.session_state.website_plan = None
+            st.session_state.generated_website = None
+            with st.spinner("Gemini is preparing your website plan..."):
                 try:
-                    generated = generate_website_html(website)
-                    # Remove common Markdown code fences if the model adds them.
-                    generated = generated.strip()
-                    if generated.startswith("```"):
-                        generated = generated.split("\n", 1)[-1]
-                        if generated.endswith("```"):
-                            generated = generated[:-3].strip()
-                    if "<html" not in generated.lower() or "</html>" not in generated.lower():
-                        raise RuntimeError("Gemini did not return a complete HTML document. Please try again.")
-                    st.session_state.generated_website["html"] = generated
+                    st.session_state.website_plan = generate_website_plan(website)
                 except Exception as exc:
-                    st.error(str(exc))
+                    st.error(f"I couldn't prepare the website plan: {exc}")
         else:
-            st.warning("Please enter a website name and description.")
+            st.warning("Please enter a website name and describe what you want it to do.")
 
-    website = st.session_state.generated_website
+    brief = st.session_state.get("website_brief")
+    plan = st.session_state.get("website_plan")
+    if brief and plan:
+        st.divider()
+        st.subheader("2. Review your website plan")
+        st.markdown(plan)
+        revision_request = st.text_area(
+            "Want to change anything? Tell the AI what to revise.",
+            key="website_revision_request",
+            placeholder="For example: Add a product catalogue, make the colours warmer, and include a WhatsApp contact button.",
+            height=100,
+        )
+        revise_col, approve_col = st.columns(2)
+        with revise_col:
+            if st.button("Revise my plan", use_container_width=True, key="revise_website_plan"):
+                if revision_request.strip():
+                    with st.spinner("Updating your website plan..."):
+                        try:
+                            st.session_state.website_plan = generate_website_plan(
+                                brief, previous_plan=plan, revision_request=revision_request.strip()
+                            )
+                            st.session_state.generated_website = None
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"I couldn't revise the plan: {exc}")
+                else:
+                    st.warning("Describe the change you want before requesting a revision.")
+        with approve_col:
+            if st.button("3. Approve plan and build website", type="primary", use_container_width=True):
+                with st.spinner("Gemini is building your website..."):
+                    try:
+                        website_to_build = dict(brief)
+                        website_to_build["approved_plan"] = plan
+                        generated = generate_website_html(website_to_build)
+                        generated = generated.strip()
+                        if generated.startswith("```"):
+                            generated = generated.split("\n", 1)[-1]
+                            if generated.endswith("```"):
+                                generated = generated[:-3].strip()
+                        if "<html" not in generated.lower() or "</html>" not in generated.lower():
+                            raise RuntimeError("Gemini did not return a complete HTML document. Please try again.")
+                        st.session_state.generated_website = {**website_to_build, "html": generated}
+                        st.success("Your website has been generated. Review the preview below.")
+                    except Exception as exc:
+                        st.error(f"I couldn't build the website: {exc}")
+
+    website = st.session_state.get("generated_website")
     if website and website.get("html"):
         html_code = website["html"]
         st.divider()
-        st.subheader("👁️ Full website preview")
-        st.caption("Scroll inside the preview area to view the complete page.")
+        st.subheader("4. Your website preview")
+        st.caption("This is a preview of the generated website. Publishing connections will be added in a later phase.")
         components.html(html_code, height=680, scrolling=True)
-        with st.expander("View generated HTML"):
+        with st.expander("View generated HTML source"):
             st.code(html_code, language="html")
         st.download_button(
             "⬇️ Download website HTML",
