@@ -78,19 +78,12 @@ def firebase_login(email, password):
 
 
 
+
 def firebase_google_login():
     """Exchange a Google OIDC ID token for a Firebase session."""
 
     try:
-        # Get Google authentication tokens
-        token_bundle = st.user.tokens
-
-        try:
-            token_bundle = dict(token_bundle)
-        except Exception:
-            token_bundle = {}
-
-        # Get Google ID token
+        token_bundle = dict(st.user.tokens)
         google_id_token = token_bundle.get("id")
 
         if not google_id_token:
@@ -100,7 +93,6 @@ def firebase_google_login():
                 "in Streamlit Secrets."
             )
 
-        # Exchange Google token with Firebase
         data = firebase_auth_request(
             "signInWithIdp",
             {
@@ -116,7 +108,6 @@ def firebase_google_login():
             },
         )
 
-        # Save Firebase user session
         st.session_state.firebase_user = {
             "uid": data["localId"],
             "email": data.get("email", ""),
@@ -125,21 +116,15 @@ def firebase_google_login():
             "provider": "google",
         }
 
-        # Load user's saved data
         load_user_data()
+        return True
 
     except Exception as exc:
         st.error(
             f"Google sign-in could not be completed: {exc}"
         )
+        return False
 
-        if getattr(st.user, "is_logged_in", False):
-            if st.button(
-                "🔄 Reset Google Sign-in",
-                use_container_width=True,
-                key="reset_google_signin",
-            ):
-                st.logout()
 
 
 
