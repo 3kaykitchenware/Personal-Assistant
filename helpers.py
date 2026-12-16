@@ -3,6 +3,8 @@ import uuid
 from datetime import datetime
 
 import streamlit as st
+
+from ai_engine import route_ai_task
 import streamlit.components.v1 as components
 from pypdf import PdfReader
 from docx import Document
