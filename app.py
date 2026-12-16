@@ -3,6 +3,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from ai_engine import route_ai_task
 from firebase_service import (
