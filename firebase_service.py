@@ -78,55 +78,51 @@ def firebase_login(email, password):
 
 
 
-
 def firebase_google_login():
-    """Exchange a Google OIDC ID token for a Firebase session."""
+    """Exchange the current Streamlit Google OIDC ID token for a Firebase session.
 
+    Errors are deliberately raised to the sign-in gate. UI buttons belong in
+    app.py so the reset control is rendered exactly once.
+    """
+    if not getattr(st.user, "is_logged_in", False):
+        raise RuntimeError("Google sign-in is not active. Please sign in again.")
+
+    token_bundle = st.user.tokens
     try:
-        token_bundle = dict(st.user.tokens)
-        google_id_token = token_bundle.get("id")
+        token_bundle = dict(token_bundle)
+    except (TypeError, ValueError):
+        token_bundle = {}
 
-        if not google_id_token:
-            raise RuntimeError(
-                "Google did not provide an ID token. "
-                'Check expose_tokens = ["id", "access"] '
-                "in Streamlit Secrets."
-            )
-
-        data = firebase_auth_request(
-            "signInWithIdp",
-            {
-                "postBody": urlencode({
-                    "id_token": google_id_token,
-                    "providerId": "google.com",
-                }),
-                "requestUri": (
-                    "https://personal-assistant-aroma.streamlit.app"
-                ),
-                "returnSecureToken": True,
-                "returnIdpCredential": True,
-            },
+    google_id_token = token_bundle.get("id")
+    if not google_id_token:
+        raise RuntimeError(
+            "Google did not provide an ID token. Check that "
+            'expose_tokens = ["id", "access"] is configured in Streamlit Secrets.'
         )
 
-        st.session_state.firebase_user = {
-            "uid": data["localId"],
-            "email": data.get("email", ""),
-            "id_token": data["idToken"],
-            "refresh_token": data["refreshToken"],
-            "provider": "google",
-        }
+    data = firebase_auth_request(
+        "signInWithIdp",
+        {
+            "postBody": urlencode({
+                "id_token": google_id_token,
+                "providerId": "google.com",
+            }),
+            "requestUri": "https://personal-assistant-aroma.streamlit.app",
+            "returnSecureToken": True,
+            "returnIdpCredential": True,
+        },
+    )
 
-        load_user_data()
-        return True
+    st.session_state.firebase_user = {
+        "uid": data["localId"],
+        "email": data.get("email", ""),
+        "id_token": data["idToken"],
+        "refresh_token": data["refreshToken"],
+        "provider": "google",
+    }
 
-    except Exception as exc:
-        st.error(
-            f"Google sign-in could not be completed: {exc}"
-        )
-        return False
-
-
-
+    load_user_data()
+    return True
 
 def firebase_refresh_token():
     user = st.session_state.get("firebase_user")
