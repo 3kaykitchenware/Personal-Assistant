@@ -58,33 +58,79 @@ div[role="radiogroup"] label:has(input:checked) { background:var(--primary-color
 
 init_state()
 
+
 # -------------------- SIGN-IN GATE --------------------
+
 if not st.session_state.get("firebase_user"):
-    # After Google redirects back, exchange its OIDC token for a Firebase session.
-    try:
-        if getattr(st.user, "is_logged_in", False):
-            with st.spinner("Connecting your Google account to Firebase..."):
-                firebase_google_login()
-            st.rerun()
-    except Exception as exc:
-        st.error(f"Google sign-in could not be completed: {exc}")
+
+    if getattr(st.user, "is_logged_in", False):
+
+        # Do not repeatedly exchange a token after a failure.
+        if not st.session_state.get(
+            "_google_firebase_exchange_failed", False
+        ):
+
+            with st.spinner(
+                "Connecting your Google account to Firebase..."
+            ):
+                google_success = firebase_google_login()
+
+            if google_success:
+                st.session_state.pop(
+                    "_google_firebase_exchange_failed", None
+                )
+                st.rerun()
+
+            st.session_state[
+                "_google_firebase_exchange_failed"
+            ] = True
+
+        if st.session_state.get(
+            "_google_firebase_exchange_failed"
+        ):
+            st.warning(
+                "Google sign-in needs to be restarted. "
+                "Please reset Google sign-in and try again."
+            )
+
+            if st.button(
+                "Reset Google Sign-in",
+                use_container_width=True,
+                key="reset_google_signin",
+            ):
+                st.session_state.pop(
+                    "_google_firebase_exchange_failed", None
+                )
+                st.logout()
+
     show_auth_screen()
     st.stop()
+
 
 if not st.session_state.get("_firebase_loaded"):
     try:
         with st.spinner("Loading your saved workspace..."):
             load_user_data()
+
     except Exception as exc:
-        st.error(f"Could not load your saved workspace: {exc}")
+        st.error(
+            f"Could not load your saved workspace: {exc}"
+        )
+
         if st.button("Sign out"):
             st.session_state.firebase_user = None
             st.rerun()
+
         st.stop()
 
-save_notice = st.session_state.pop("_firebase_save_notice", None)
+
+save_notice = st.session_state.pop(
+    "_firebase_save_notice", None
+)
+
 if save_notice:
     st.success(save_notice)
+
 
 
 # -------------------- INITIAL CHAT --------------------
