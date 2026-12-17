@@ -13,6 +13,11 @@ from firebase_service import (
     save_and_rerun,
     show_auth_screen,
 )
+from publishing_service import (
+    github_connection_status,
+    start_github_connection,
+    publish_to_github_pages,
+)
 from helpers import (
     init_state,
     build_system_prompt,
@@ -118,6 +123,17 @@ save_notice = st.session_state.pop("_firebase_save_notice", None)
 if save_notice:
     st.success(save_notice)
 
+publishing_notice = st.query_params.get("publishing")
+if publishing_notice:
+    st.session_state.pop("github_authorization_url", None)
+    if publishing_notice == "github_connected":
+        st.success("GitHub authorization completed. Open Website Publishing to check the connection.")
+    elif publishing_notice == "github_denied":
+        st.warning("GitHub authorization was cancelled. You can connect again whenever you are ready.")
+    else:
+        st.warning("GitHub connection could not be completed. Please try again or check the publishing Worker setup.")
+    del st.query_params["publishing"]
+
 
 # -------------------- INITIAL CHAT --------------------
 if not st.session_state.conversations:
@@ -161,7 +177,7 @@ if return_to_page:
     st.session_state["main_navigation"] = return_to_page
 
 navigation_pages = [
-    "Home", "AI Assistant", "Website Creator", "Website Manager",
+    "Home", "AI Assistant", "Website Creator", "Website Publishing", "Website Manager",
     "Creative Studio", "My Projects", "Tools & Plugins",
     "Notes Sheets", "Payment", "Private Notes", "Settings", "About Us",
 ]
@@ -215,6 +231,15 @@ if page == "Home":
                 on_click=set_main_navigation,
                 args=("Website Creator",),
             )
+
+
+    st.button(
+        "🚀 Open Website Publishing",
+        key="home_open_publishing",
+        use_container_width=True,
+        on_click=set_main_navigation,
+        args=("Website Publishing",),
+    )
 
 
 # -------------------- MAIN AI ASSISTANT --------------------
@@ -436,7 +461,7 @@ elif page == "Website Creator":
         html_code = website["html"]
         st.divider()
         st.subheader("4. Your website preview")
-        st.caption("This is a preview of the generated website. Publishing connections will be added in a later phase.")
+        st.caption("Review the preview. When you are ready, open Website Publishing to connect GitHub and publish your site.")
         components.html(html_code, height=680, scrolling=True)
         with st.expander("View generated HTML source"):
             st.code(html_code, language="html")
@@ -447,6 +472,127 @@ elif page == "Website Creator":
             mime="text/html",
             use_container_width=True,
         )
+        st.button(
+            "Continue to Website Publishing",
+            key="creator_continue_to_publishing",
+            use_container_width=True,
+            on_click=set_main_navigation,
+            args=("Website Publishing",),
+        )
+
+
+# -------------------- WEBSITE PUBLISHING --------------------
+elif page == "Website Publishing":
+    st.markdown(
+        '<div class="hero"><h1>🚀 Website Publishing</h1>'
+        '<p>Connect your hosting account and publish an approved website.</p></div>',
+        unsafe_allow_html=True,
+    )
+    st.subheader("GitHub Pages")
+    st.write(
+        "The first publishing connection uses a dedicated GitHub App with limited repository permissions. "
+        "Personal Assistant will create or update a public repository, add your website files, "
+        "and enable GitHub Pages."
+    )
+    st.warning(
+        "A published GitHub Pages website is public on the internet. Do not publish "
+        "passwords, private notes, secret keys, customer records or other confidential information."
+    )
+
+    github_status = None
+    try:
+        with st.spinner("Checking your GitHub connection..."):
+            github_status = github_connection_status()
+    except Exception as exc:
+        st.info(
+            "The publishing service is not connected yet. The secure Worker must be deployed "
+            "and its URL added to Streamlit Secrets before GitHub authorization can begin."
+        )
+        st.caption(f"Setup detail: {exc}")
+
+    if github_status and github_status.get("connected"):
+        st.success(f"GitHub connected: @{github_status.get('github_login', 'account')}")
+        if st.button("Reconnect GitHub", key="reconnect_github_account", use_container_width=True):
+            try:
+                result = start_github_connection()
+                st.session_state["github_authorization_url"] = result["authorization_url"]
+            except Exception as exc:
+                st.error(f"Could not start GitHub authorization: {exc}")
+    elif github_status:
+        st.info("GitHub is not connected to this Personal Assistant account yet.")
+        if github_status.get("install_url"):
+            st.link_button("1. Install the Personal Assistant GitHub App", github_status["install_url"], use_container_width=True)
+            st.caption("Install the app on your GitHub account first, then return here to authorize it.")
+        if st.button("2. Connect GitHub", key="connect_github_account", type="primary", use_container_width=True):
+            try:
+                result = start_github_connection()
+                st.session_state["github_authorization_url"] = result["authorization_url"]
+            except Exception as exc:
+                st.error(f"Could not start GitHub authorization: {exc}")
+
+    authorization_url = st.session_state.get("github_authorization_url")
+    if authorization_url:
+        st.link_button("Continue to GitHub to authorize", authorization_url, use_container_width=True)
+        st.caption("After authorization, GitHub returns you to Personal Assistant. Then reopen this page to check the connection.")
+
+    st.divider()
+    st.subheader("Publish your approved website")
+    website_to_publish = st.session_state.get("generated_website") or {}
+    if not website_to_publish.get("html"):
+        st.info("First create, review and approve a website in Website Creator. Your generated website will appear here ready to publish.")
+    elif github_status and github_status.get("connected"):
+        default_site_name = website_to_publish.get("name", "my-website")
+        publish_name = st.text_input(
+            "Website / repository name",
+            value=default_site_name,
+            help="Use a simple name. Personal Assistant converts it into a GitHub repository name.",
+        )
+        publish_description = st.text_area(
+            "Short description (optional)",
+            value=website_to_publish.get("description", ""),
+            max_chars=300,
+        )
+        st.caption("The first release publishes a public static website using GitHub Pages. Custom domains and Cloudflare Pages are planned for the next publishing steps.")
+        if st.button("🚀 Publish my website", key="publish_website_github", type="primary", use_container_width=True):
+            if not publish_name.strip():
+                st.warning("Enter a website name before publishing.")
+            else:
+                try:
+                    with st.spinner("Publishing your website to GitHub Pages..."):
+                        result = publish_to_github_pages(
+                            publish_name.strip(),
+                            website_to_publish["html"],
+                            publish_description.strip(),
+                        )
+                    published_record = {
+                        "id": str(uuid.uuid4()),
+                        "name": publish_name.strip(),
+                        "url": result["live_url"],
+                        "platform": "GitHub Pages",
+                        "notes": "Published from Personal Assistant Website Creator.",
+                        "repository_url": result.get("repository_url", ""),
+                        "published_at": datetime.utcnow().isoformat(),
+                    }
+                    st.session_state.managed_websites.append(published_record)
+                    save_user_data(force=True)
+                    st.session_state["last_published_website"] = result
+                    st.success(result.get("message", "Your website has been sent to GitHub Pages."))
+                except Exception as exc:
+                    st.error(f"Website publishing failed: {exc}")
+
+    last_published = st.session_state.get("last_published_website")
+    if last_published:
+        st.subheader("Latest publishing result")
+        st.write(f"Repository: {last_published.get('repository', 'Created on GitHub')}")
+        st.link_button("🌐 Visit published website", last_published["live_url"], use_container_width=True)
+        if last_published.get("repository_url"):
+            st.markdown(f"[Open the GitHub repository]({last_published['repository_url']})")
+
+    st.divider()
+    st.subheader("Coming next")
+    st.write("- Cloudflare Pages direct deployment")
+    st.write("- Netlify deployment")
+    st.write("- Custom domain connection and verification")
 
 
 # -------------------- WEBSITE MANAGER --------------------
@@ -906,6 +1052,7 @@ elif page == "About Us":
         "- Voice input using the microphone and spoken AI replies\n"
         "- PDF, DOCX and TXT text extraction\n"
         "- Website preview and HTML download\n"
+        "- GitHub Pages publishing foundation (requires provider Worker setup)\n"
         "- Website link organisation, projects and notes\n"
         "- Payment plan preview (checkout is disabled until a provider is connected)"
     )
